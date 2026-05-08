@@ -87,11 +87,24 @@ class RuntimeSession:
         await self._process_manager._kill_stale_ros2_nodes()
 
         # Get launch sequence for the selected mode
-        steps = (
+        # Get launch sequence for the selected mode
+        steps = list(
             self.manifest.launch_sequence.simulation
             if mode == RuntimeMode.SIMULATION
             else self.manifest.launch_sequence.real
         )
+
+        # Automatically inject Foxglove Bridge for SIMULATION mode
+        if mode == RuntimeMode.SIMULATION and settings.bridge_enabled:
+            from app.models.project import LaunchStep
+            steps.append(
+                LaunchStep(
+                    role="foxglove_bridge",
+                    file="foxglove_bridge/foxglove_bridge_launch.xml",
+                    args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=10000000",
+                    readiness_signal="Starting foxglove_bridge"
+                )
+            )
 
         # Execute launch sequence
         for step in steps:
@@ -131,7 +144,7 @@ class RuntimeSession:
         else:
             package, filename = file, file
 
-        if filename.endswith(".launch.py") or filename.endswith(".launch.xml"):
+        if filename.endswith(".launch.py") or filename.endswith(".launch.xml") or filename.endswith("_launch.xml"):
             cmd = f"ros2 launch {package} {filename}"
         else:
             # ros2 run — strip .py extension for executable name

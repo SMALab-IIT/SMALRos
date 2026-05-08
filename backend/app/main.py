@@ -12,7 +12,6 @@ from app.routers import projects, runtime, workflow, camera
 from app.routers import simulation as sim_router
 from app.routers.ws import router as ws_router
 from app.services.project_registry import registry
-from app.services.simulation_service import simulation_service
 
 settings = Settings()
 logger = logging.getLogger(__name__)
@@ -37,14 +36,7 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 logger.warning(f"Failed to register {project_id}: {e}")
 
-    # 2. Auto-start Foxglove Bridge (sources ROS 2, launches foxglove_bridge,
-    #    auto-restarts on crash). Set ROBO_BRIDGE_ENABLED=false to disable.
-    await simulation_service.start()
-
     yield
-
-    # Shutdown: stop the bridge cleanly
-    await simulation_service.stop()
 
 
 app = FastAPI(

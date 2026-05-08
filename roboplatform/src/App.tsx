@@ -5,6 +5,7 @@ import {
   BrainCircuit,
   Circle,
   Copy,
+  Download,
   ExternalLink,
   Hand,
   LayoutDashboard,
@@ -126,6 +127,16 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [realConfirmOpen, setRealConfirmOpen] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+  }, []);
 
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) ?? null,
@@ -252,6 +263,15 @@ export default function App() {
       const viewer = await api<{ url: string; direct_url?: string }>('/simulation/viewer');
       window.open(viewer.direct_url ?? viewer.url, '_blank', 'noopener,noreferrer');
     });
+  }
+
+  async function installPWA() {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setDeferredPrompt(null);
+    }
   }
 
   async function runBusy(label: string, fn: () => Promise<void>) {
@@ -395,6 +415,15 @@ export default function App() {
             </span>
           </div>
           <div className="flex gap-2">
+            {deferredPrompt && (
+              <button
+                onClick={installPWA}
+                className="flex h-9 items-center gap-2 border border-primary px-3 text-[13px] font-bold uppercase text-primary hover:bg-primary/10"
+              >
+                <Download size={15} />
+                Install App
+              </button>
+            )}
             <IconCommand
               label="Restart runtime"
               disabled={!canStop || busy !== null}

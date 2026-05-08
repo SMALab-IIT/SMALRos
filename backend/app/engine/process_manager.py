@@ -273,6 +273,7 @@ class ProcessManager:
             "ros2_control_node",
             "controller_manager",
             "color_detector",
+            "foxglove_bridge",
         ]
         for pattern in stale_patterns:
             try:

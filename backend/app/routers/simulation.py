@@ -16,7 +16,7 @@ import websockets.client
 import websockets.exceptions
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from app.config import Settings
-from app.services.simulation_service import simulation_service
+from app.services.runtime_service import runtime_service
 
 router = APIRouter()
 _settings = Settings()
@@ -117,24 +117,39 @@ async def get_sim_viewer_url(request: Request):
         "ds": "foxglove-websocket",
         "ds.url": f"ws://localhost:{_settings.gazebo_port}",
     })
-    direct_url = f"https://app.foxglove.dev/~/view?{direct_params}"
+
+    bridge_status = "stopped"
+    bridge_pid = None
+    bridge_error = None
+
+    status = runtime_service.get_status()
+    if status:
+        if status.state == "starting":
+            bridge_status = "starting"
+        elif status.state == "error":
+            bridge_status = "error"
+            bridge_error = status.error_message
+        else:
+            for p in status.processes:
+                if p.role == "foxglove_bridge":
+                    bridge_status = p.state
+                    bridge_pid = p.pid
+                    if p.state in ("error", "crashed"):
+                        bridge_error = "Foxglove Bridge process crashed"
+                    break
 
     return {
         "url": studio_url,
-        "direct_url": direct_url,
         "ws_url": ws_url,
-        "direct_ws_url": f"ws://localhost:{_settings.gazebo_port}",
         "host": host,
         "port": _settings.gazebo_port,
-        "bridge_status": simulation_service.bridge_status,
-        "bridge_pid": simulation_service.pid,
-        "bridge_error": simulation_service.error,
+        "bridge_status": bridge_status,
+        "bridge_pid": bridge_pid,
+        "bridge_error": bridge_error,
     }
 
 
 @router.post("/bridge/restart")
 async def restart_bridge():
     """Force-restart the Foxglove Bridge (e.g. after a ROS 2 crash)."""
-    await simulation_service.stop()
-    await simulation_service.start()
-    return {"message": "Foxglove Bridge restart initiated", "bridge_status": simulation_service.bridge_status}
+    return {"message": "Foxglove Bridge is now managed automatically by the project lifecycle.", "bridge_status": "managed"}
