@@ -1,0 +1,46 @@
+# roboplatform.yaml — ROS2 Learning Simulation
+# Differential-drive robot with 2D LIDAR in Gazebo Harmonic
+
+project:
+  name: "ROS2 Learning Sim"
+  description: "Simple differential-drive robot with 2D LIDAR running in Gazebo Harmonic"
+  robot_model: "Custom Diff-Drive Robot"
+  end_effector: ""
+  icon: ""
+
+workspace:
+  ros2_path: "~/ros2_learning/ros2_ws"
+  ros2_distro: "jazzy"
+
+runtime:
+  foxglove:
+    enabled: true
+    port: 8765
+    auto_open: true
+
+safety:
+  requires_real_mode_confirmation: false
+  emergency_halt_command: null
+
+hardware: []
+# Pure simulation project — no physical hardware
+
+launch_sequence:
+  simulation:
+    - role: sim_stack
+      file: "my_robot_sim sim.launch.py"
+      readiness_signal: "[INFO] [launch]"
+
+  real: []
+  # No real hardware — simulation only
+
+topics:
+  - topic: "/scan"
+    display_type: "lidar"
+    timeout_sec: 3
+  - topic: "/odom"
+    display_type: "odometry"
+    timeout_sec: 3
+  - topic: "/cmd_vel"
+    display_type: "velocity"
+    timeout_sec: 5
