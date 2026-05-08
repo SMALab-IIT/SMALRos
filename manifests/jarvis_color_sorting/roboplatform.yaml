@@ -1,0 +1,56 @@
+# roboplatform.yaml — Jarvis Color Sorting Robot
+# Simulation-only project: 6-DOF arm with pick-and-place color sorting
+
+project:
+  name: "Color Sorting Robot"
+  description: "6-DOF autonomous pick-and-place robot with OpenCV color detection"
+  robot_model: "Custom 6-DOF Arm"
+  end_effector: "Parallel Jaw Gripper"
+  icon: ""
+
+workspace:
+  ros2_path: "~/jarvis_ws"
+  ros2_distro: "humble"
+
+runtime:
+  foxglove:
+    enabled: true
+    port: 8765
+    auto_open: true
+
+safety:
+  requires_real_mode_confirmation: true
+  emergency_halt_command: null
+
+hardware: []
+# Pure simulation project — no physical hardware
+
+launch_sequence:
+  simulation:
+    - role: sim_and_moveit
+      file: "my_robot_bringup/pick_and_place.launch.py"
+      readiness_signal: "OK creation of entity"
+
+  real: []
+  # No real hardware — simulation only
+
+topics:
+  - topic: "/joint_states"
+    display_type: "joint_telemetry"
+    timeout_sec: 3
+  - topic: "/camera/image_raw"
+    display_type: "camera_feed"
+    timeout_sec: 5
+  - topic: "/color_coordinates"
+    display_type: "custom"
+    timeout_sec: 10
+
+workflow_buttons:
+  - label: "Sort All Colors"
+    action: "ros2 run pymoveit2 go_to_point.py --ros-args -p mode:=sort_all_colors"
+  - label: "Sort Red"
+    action: "ros2 run pymoveit2 go_to_point.py --ros-args -p color:=red -p mode:=sort_all"
+  - label: "Sort Green"
+    action: "ros2 run pymoveit2 go_to_point.py --ros-args -p color:=green -p mode:=sort_all"
+  - label: "Sort Blue"
+    action: "ros2 run pymoveit2 go_to_point.py --ros-args -p color:=blue -p mode:=sort_all"

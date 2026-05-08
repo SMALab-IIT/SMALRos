@@ -1,0 +1,6 @@
+{
+  "name": "RoboPlatform",
+  "description": "Tactical industrial robotics command surface for mission-critical operations, telemetry monitoring, and hardware control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -1,0 +1,64 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Tactical Color Palette */
+  --color-surface-dim: #131313;
+  --color-surface-lowest: #0e0e0e;
+  --color-surface-low: #1c1b1b;
+  --color-surface: #131313;
+  --color-surface-high: #2a2a2a;
+  --color-surface-highest: #353534;
+  --color-surface-bright: #393939;
+
+  --color-on-surface: #e5e2e1;
+  --color-on-surface-variant: #c4c6cf;
+  
+  --color-primary: #adc8f5;
+  --color-on-primary: #133155;
+  --color-primary-container: #1e3a5f;
+  --color-on-primary-container: #8aa4cf;
+
+  --color-secondary: #9bcbff;
+  --color-secondary-container: #005389;
+
+  --color-tertiary: #ffb86a;
+  --color-tertiary-container: #553100;
+  --color-on-tertiary-container: #e09232;
+
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+  --color-error-container: #93000a;
+  --color-on-error-container: #ffdad6;
+
+  --color-outline: #8e9199;
+  --color-outline-variant: #43474e;
+
+  --color-real: #c47b1a; /* Custom Amber for REAL mode */
+
+  /* Spacing */
+  --spacing-touch: 48px;
+  --spacing-gutter: 16px;
+  --spacing-safe: 24px;
+}
+
+@layer base {
+  body {
+    @apply bg-surface text-on-surface font-sans antialiased selection:bg-primary selection:text-on-primary;
+  }
+}
+
+@layer components {
+  .tactical-border {
+    @apply border border-outline-variant;
+  }
+  .label-caps {
+    @apply text-[12px] font-semibold leading-tight tracking-[0.05em] uppercase text-on-surface-variant;
+  }
+  .telemetry-value {
+    @apply font-mono text-[14px] font-medium leading-tight text-primary;
+  }
+}

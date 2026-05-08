@@ -1,0 +1,229 @@
+"""Runtime Session — state machine managing a single project's execution lifecycle."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Optional
+
+from app.config import Settings
+from app.engine.hardware_checker import check_all_hardware, format_hardware_error
+from app.engine.manifest_parser import load_manifest, ManifestError
+from app.engine.process_manager import ProcessManager
+from app.models.project import Manifest, ProjectStatus
+from app.models.runtime import RuntimeMode, RuntimeState, SafetyState, ProcessInfo, RuntimeStatus
+
+logger = logging.getLogger(__name__)
+settings = Settings()
+
+
+class RuntimeSession:
+    """Manages the full lifecycle of a single project run."""
+
+    def __init__(self, project_id: str, manifest: Manifest):
+        self.project_id = project_id
+        self.manifest = manifest
+        self.mode: Optional[RuntimeMode] = None
+        self.state: RuntimeState = RuntimeState.IDLE
+        self.safety_state: SafetyState = SafetyState.NORMAL
+        self.error_message: Optional[str] = None
+        self.started_at: Optional[str] = None
+        self._process_manager: Optional[ProcessManager] = None
+        self._log_buffer: list[dict] = []
+
+    def _on_log(self, role: str, stream: str, line: str):
+        """Capture log lines from subprocesses and broadcast to WebSocket clients."""
+        entry = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "role": role,
+            "stream": stream,
+            "line": line,
+        }
+        self._log_buffer.append(entry)
+        # Keep buffer bounded
+        if len(self._log_buffer) > 5000:
+            self._log_buffer = self._log_buffer[-3000:]
+
+        # Broadcast to WebSocket clients (fire and forget)
+        try:
+            from app.routers.ws import log_broadcaster
+            import asyncio
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                loop.create_task(log_broadcaster.broadcast(entry))
+        except Exception:
+            pass
+
+    async def start(self, mode: RuntimeMode) -> RuntimeStatus:
+        """Start the project in the given mode."""
+        if self.state not in (RuntimeState.IDLE, RuntimeState.ERROR):
+            return self.get_status()
+
+        self.mode = mode
+        self.state = RuntimeState.STARTING
+        self.safety_state = SafetyState.NORMAL
+        self.error_message = None
+        self.started_at = datetime.now(timezone.utc).isoformat()
+
+        # Hardware validation for real mode
+        if mode == RuntimeMode.REAL and self.manifest.hardware:
+            results = await check_all_hardware(self.manifest.hardware)
+            error = format_hardware_error(results)
+            if error:
+                self.state = RuntimeState.ERROR
+                self.error_message = error
+                return self.get_status()
+
+        # Initialize process manager
+        self._process_manager = ProcessManager(
+            workspace_path=self.manifest.workspace.ros2_path,
+            ros2_distro=self.manifest.workspace.ros2_distro,
+        )
+        self._process_manager.on_log(self._on_log)
+
+        # Kill any stale ROS2 nodes from a previous session before launching
+        logger.info(f"Project '{self.project_id}' cleaning stale ROS2 nodes before launch...")
+        await self._process_manager._kill_stale_ros2_nodes()
+
+        # Get launch sequence for the selected mode
+        steps = (
+            self.manifest.launch_sequence.simulation
+            if mode == RuntimeMode.SIMULATION
+            else self.manifest.launch_sequence.real
+        )
+
+        # Execute launch sequence
+        for step in steps:
+            # Build the ROS2 command from the launch step
+            command = self._build_command(step.file, step.args)
+
+            managed = await self._process_manager.launch(
+                role=step.role,
+                command=command,
+                readiness_signal=step.readiness_signal,
+            )
+
+            if managed.state == "crashed":
+                self.state = RuntimeState.ERROR
+                self.error_message = f"Launch failed at step '{step.role}': readiness signal not detected"
+                return self.get_status()
+
+            # Verify process is still alive (guard against false readiness from stale node output)
+            if managed.process and managed.process.returncode is not None:
+                self.state = RuntimeState.ERROR
+                self.error_message = f"Process '{step.role}' exited immediately after readiness signal (exit {managed.process.returncode}). Stale ROS2 nodes may be interfering."
+                logger.error(self.error_message)
+                return self.get_status()
+
+        self.state = RuntimeState.RUNNING
+        logger.info(f"Project '{self.project_id}' running in {mode.value} mode")
+        return self.get_status()
+
+    def _build_command(self, file: str, args: Optional[str]) -> str:
+        """Build a ros2 launch/run command from manifest step.
+
+        Manifest file format: 'package_name/filename' e.g. 'my_robot_bringup/pick_and_place.launch.py'
+        """
+        parts = file.rsplit("/", 1)
+        if len(parts) == 2:
+            package, filename = parts
+        else:
+            package, filename = file, file
+
+        if filename.endswith(".launch.py") or filename.endswith(".launch.xml"):
+            cmd = f"ros2 launch {package} {filename}"
+        else:
+            # ros2 run — strip .py extension for executable name
+            executable = filename.replace(".py", "")
+            cmd = f"ros2 run {package} {executable}"
+
+        if args:
+            cmd += f" {args}"
+
+        return cmd
+
+    async def stop(self) -> RuntimeStatus:
+        """Stop all processes and reset to idle."""
+        if self.state == RuntimeState.IDLE:
+            return self.get_status()
+
+        self.state = RuntimeState.STOPPING
+
+        if self._process_manager:
+            await self._process_manager.stop_all()
+            self._process_manager = None
+
+        self.state = RuntimeState.IDLE
+        self.mode = None
+        self.safety_state = SafetyState.NORMAL
+        logger.info(f"Project '{self.project_id}' stopped")
+        return self.get_status()
+
+    async def emergency_halt(self) -> RuntimeStatus:
+        """Trigger the manifest-defined emergency halt command without shutting down ROS."""
+        self.safety_state = SafetyState.EMERGENCY_HALTED
+        command = self.manifest.safety.emergency_halt_command
+
+        if not command:
+            self.error_message = (
+                "Emergency halt marked in RoboPlatform, but no manifest "
+                "safety.emergency_halt_command is configured."
+            )
+            logger.warning(self.error_message)
+            self._on_log("safety", "stderr", self.error_message)
+            return self.get_status()
+
+        if not self._process_manager:
+            self.error_message = "Emergency halt command unavailable: runtime is not active"
+            self._on_log("safety", "stderr", self.error_message)
+            return self.get_status()
+
+        shell_cmd = self._process_manager._build_shell_command(command)
+        self._on_log("safety", "stdout", f"Emergency halt requested: {command}")
+
+        proc = await asyncio.create_subprocess_exec(
+            "/bin/bash",
+            "-c",
+            shell_cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=self._process_manager._build_env(),
+        )
+        stdout, stderr = await proc.communicate()
+        for line in stdout.decode("utf-8", errors="replace").splitlines():
+            self._on_log("safety", "stdout", line)
+        for line in stderr.decode("utf-8", errors="replace").splitlines():
+            self._on_log("safety", "stderr", line)
+
+        if proc.returncode != 0:
+            self.error_message = f"Emergency halt command failed with exit {proc.returncode}"
+            self._on_log("safety", "stderr", self.error_message)
+
+        return self.get_status()
+
+    def get_status(self) -> RuntimeStatus:
+        """Get current runtime status."""
+        processes = []
+        if self._process_manager:
+            for role, mp in self._process_manager.processes.items():
+                processes.append(ProcessInfo(
+                    role=role,
+                    pid=mp.pid,
+                    state=mp.state,
+                    restart_count=mp.restart_count,
+                ))
+
+        return RuntimeStatus(
+            project_id=self.project_id,
+            mode=self.mode or RuntimeMode.SIMULATION,
+            state=self.state,
+            safety_state=self.safety_state,
+            processes=processes,
+            error_message=self.error_message,
+            started_at=self.started_at,
+        )
+
+    def get_recent_logs(self, count: int = 100) -> list[dict]:
+        """Return recent log entries."""
+        return self._log_buffer[-count:]

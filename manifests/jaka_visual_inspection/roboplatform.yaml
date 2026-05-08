@@ -1,0 +1,83 @@
+# roboplatform.yaml — JAKA Zu5 Visual Inspection System
+# Reference manifest for the first registered project
+
+project:
+  name: "Visual Inspection System"
+  description: "JAKA Zu5 with RealSense camera — automated visual inspection workflow"
+  robot_model: "JAKA Zu5"
+  end_effector: "OnRobot 2FG7"
+  icon: "assets/project_icon.png"
+
+workspace:
+  ros2_path: "~/Pictures/jaka_ws"
+  ros2_distro: "humble"
+
+runtime:
+  foxglove:
+    enabled: true
+    port: 8765
+    auto_open: true
+
+safety:
+  requires_real_mode_confirmation: true
+  emergency_halt_command: "ros2 service call /emergency_stop std_srvs/srv/Trigger"
+
+hardware:
+  - id: robot_controller
+    ip: "192.168.0.50"
+    label: "JAKA Zu5 Controller"
+  - id: gripper_compute_box
+    ip: "192.168.0.75"
+    label: "OnRobot Compute Box"
+
+launch_sequence:
+  simulation:
+    - role: sim_stack
+      file: "jaka_visual_inspection/simulation.launch.py"
+      readiness_signal: "RViz initialized"
+    - role: foxglove
+      file: "foxglove_bridge/foxglove_bridge_launch.xml"
+      readiness_signal: "foxglove_bridge"
+    - role: app
+      file: "jaka_visual_inspection/auto_planner_node.py"
+      readiness_signal: "front menu ready"
+
+  real:
+    - role: robot_driver
+      file: "jaka_planner/moveit_server.launch.py"
+      args: "ip:=192.168.0.50 model:=zu5 use_gripper:=true gripper_ip:=192.168.0.75 use_camera:=true"
+      readiness_signal: "Login Success"
+    - role: moveit_config
+      file: "jaka_zu5_moveit_config/demo.launch.py"
+      args: "use_rviz_sim:=false"
+      readiness_signal: "MoveIt pipeline active"
+    - role: foxglove
+      file: "foxglove_bridge/foxglove_bridge_launch.xml"
+      readiness_signal: "foxglove_bridge"
+    - role: app
+      file: "jaka_visual_inspection/auto_planner_node.py"
+      readiness_signal: "front menu ready"
+
+topics:
+  - topic: "/joint_states"
+    display_type: "joint_telemetry"
+    timeout_sec: 2
+  - topic: "/robot_states"
+    display_type: "status_flags"
+    timeout_sec: 3
+  - topic: "/camera/color/image_raw"
+    display_type: "camera_feed"
+    timeout_sec: 5
+  - topic: "/camera/depth/color/points"
+    display_type: "point_cloud"
+    timeout_sec: 5
+
+workflow_buttons:
+  - label: "Manual"
+    action: "ros2 service call /start_manual std_srvs/srv/Trigger"
+  - label: "Auto"
+    action: "ros2 service call /start_auto std_srvs/srv/Trigger"
+  - label: "Replay"
+    action: "ros2 service call /start_replay std_srvs/srv/Trigger"
+  - label: "Settings"
+    action: "open_settings_gui"
