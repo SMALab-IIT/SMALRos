@@ -54,6 +54,7 @@ async def foxglove_ws_proxy(websocket: WebSocket):
             bridge_uri,
             subprotocols=["foxglove.sdk.v1"],
             open_timeout=5,
+            max_size=None,
         ) as bridge:
 
             async def browser_to_bridge():

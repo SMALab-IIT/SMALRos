@@ -34,7 +34,7 @@ launch_sequence:
   simulation:
     - role: sim_stack
       file: "jaka_visual_inspection/simulation.launch.py"
-      readiness_signal: "RViz initialized"
+      readiness_signal: "You can start planning now!"
     - role: foxglove
       file: "foxglove_bridge/foxglove_bridge_launch.xml"
       readiness_signal: "foxglove_bridge"
