@@ -55,7 +55,7 @@ def validate_manifest(manifest: Manifest) -> list[str]:
         if len(roles) != len(set(roles)):
             warnings.append(f"Duplicate launch roles detected in {mode_name} sequence")
         for step in steps:
-            if not step.readiness_signal.strip():
+            if step.readiness_signal is not None and not step.readiness_signal.strip():
                 warnings.append(f"Launch step '{step.role}' has an empty readiness signal")
 
     # Check workspace path uses expandable format

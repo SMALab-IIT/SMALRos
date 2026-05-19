@@ -64,12 +64,33 @@ async def execute_workflow_action(action_label: str):
                     "stream": "stdout",
                     "line": f"Starting workflow: {button.label}",
                 })
+
+                stdin_mode = asyncio.subprocess.PIPE if button.stdin_input else asyncio.subprocess.DEVNULL
                 proc = await asyncio.create_subprocess_exec(
                     "/bin/bash", "-c", shell_cmd,
+                    stdin=stdin_mode,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=session._process_manager._build_env(),
                 )
+
+                # Pipe the configured stdin response to answer any prompts
+                async def _feed_stdin():
+                    if proc.stdin is None or not button.stdin_input:
+                        return
+                    response = (button.stdin_input.strip() + "\n").encode()
+                    await log_broadcaster.broadcast({
+                        "role": "workflow",
+                        "stream": "stdout",
+                        "line": f"[stdin] → '{button.stdin_input.strip()}'",
+                    })
+                    try:
+                        while proc.returncode is None:
+                            proc.stdin.write(response)
+                            await proc.stdin.drain()
+                            await asyncio.sleep(0.5)
+                    except Exception:
+                        pass
 
                 async def _stream(stream: asyncio.StreamReader, stream_name: str) -> None:
                     while True:
@@ -84,10 +105,14 @@ async def execute_workflow_action(action_label: str):
                                 "line": line,
                             })
 
-                await asyncio.gather(
-                    _stream(proc.stdout, "stdout"),
-                    _stream(proc.stderr, "stderr"),
-                )
+                tasks = [
+                    asyncio.create_task(_stream(proc.stdout, "stdout")),
+                    asyncio.create_task(_stream(proc.stderr, "stderr")),
+                ]
+                if button.stdin_input:
+                    tasks.append(asyncio.create_task(_feed_stdin()))
+
+                await asyncio.gather(*tasks)
                 exit_code = await proc.wait()
 
                 if exit_code == 0:

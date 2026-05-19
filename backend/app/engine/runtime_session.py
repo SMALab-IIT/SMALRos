@@ -102,14 +102,17 @@ class RuntimeSession:
                     role="foxglove_bridge",
                     file="foxglove_bridge/foxglove_bridge_launch.xml",
                     args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=50000000 use_sim_time:=true",
-                    readiness_signal="Starting foxglove_bridge"
+                    readiness_signal="Server listening on port"
                 )
             )
 
         # Execute launch sequence
         for step in steps:
-            # Build the ROS2 command from the launch step
-            command = self._build_command(step.file, step.args)
+            # Use raw command if provided, otherwise derive from file + args
+            if step.command:
+                command = step.command
+            else:
+                command = self._build_command(step.file, step.args)
 
             managed = await self._process_manager.launch(
                 role=step.role,
@@ -133,11 +136,14 @@ class RuntimeSession:
         logger.info(f"Project '{self.project_id}' running in {mode.value} mode")
         return self.get_status()
 
-    def _build_command(self, file: str, args: Optional[str]) -> str:
+    def _build_command(self, file: Optional[str], args: Optional[str]) -> str:
         """Build a ros2 launch/run command from manifest step.
 
         Manifest file format: 'package_name/filename' e.g. 'my_robot_bringup/pick_and_place.launch.py'
         """
+        if not file:
+            raise ValueError("LaunchStep has neither 'command' nor 'file' defined")
+
         parts = file.rsplit("/", 1)
         if len(parts) == 2:
             package, filename = parts

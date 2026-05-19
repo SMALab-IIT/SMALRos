@@ -10,6 +10,7 @@ import {
   Hand,
   LayoutDashboard,
   Loader2,
+  Lock,
   PlayCircle,
   Power,
   Radio,
@@ -352,13 +353,32 @@ export default function App() {
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex border border-outline-variant bg-surface-lowest p-1">
-              <ModeButton active={mode === 'simulation'} onClick={() => setMode('simulation')}>
+              <ModeButton
+                active={mode === 'simulation'}
+                disabled={runtimeActive}
+                onClick={() => setMode('simulation')}
+              >
                 SIM
               </ModeButton>
-              <ModeButton active={mode === 'real'} tone="real" onClick={() => setMode('real')}>
+              <ModeButton
+                active={mode === 'real'}
+                tone="real"
+                disabled={runtimeActive}
+                onClick={() => setMode('real')}
+              >
                 REAL
               </ModeButton>
             </div>
+            {runtimeActive && (
+              <div className="flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-3 py-1.5 text-[12px] font-bold uppercase text-on-surface-variant">
+                <Lock size={12} />
+                {runtime.mode === 'real' ? (
+                  <span className="text-tertiary">Real Mode Active</span>
+                ) : (
+                  <span className="text-primary">Sim Mode Active</span>
+                )}
+              </div>
+            )}
             <button
               disabled={!canStart || busy !== null}
               onClick={() => startProject(false)}
@@ -684,43 +704,131 @@ function ProcessPanel({ processes }: { processes: ProcessInfo[] }) {
 }
 
 function LogsPanel({ logs, runtime }: { logs: LogEntry[]; runtime: RuntimeStatus }) {
+  const [activeTab, setActiveTab] = useState<string>('ALL');
+  const logEndRef = React.useRef<HTMLDivElement>(null);
+
+  // Collect all unique roles in order of first appearance
+  const roles = useMemo(() => {
+    const seen = new Set<string>();
+    const order: string[] = [];
+    for (const e of logs) {
+      const r = e.role ?? e.process ?? 'runtime';
+      if (!seen.has(r)) { seen.add(r); order.push(r); }
+    }
+    return order;
+  }, [logs]);
+
+  // If the active tab no longer exists (e.g. runtime stopped), fall back to ALL
+  const effectiveTab = activeTab === 'ALL' || roles.includes(activeTab) ? activeTab : 'ALL';
+
+  const visibleLogs = useMemo(() => {
+    const all = logs.slice(-500);
+    if (effectiveTab === 'ALL') return all;
+    return all.filter((e) => (e.role ?? e.process ?? 'runtime') === effectiveTab);
+  }, [logs, effectiveTab]);
+
+  // Count errors per role for the indicator dot
+  const errorRoles = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const e of logs) {
+      if (isErrorLog(e)) {
+        const r = e.role ?? e.process ?? 'runtime';
+        counts[r] = (counts[r] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [logs]);
+
+  // Auto-scroll to bottom when new logs arrive for the active tab
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [visibleLogs]);
+
+  const tabs = ['ALL', ...roles];
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-14 items-center justify-between border-b border-outline-variant bg-surface-high px-5">
-        <div className="flex items-center gap-3">
-          <Terminal size={18} className="text-primary" />
-          <h2 className="font-bold uppercase">Runtime Logs</h2>
+      {/* Header */}
+      <div className="flex min-h-12 items-center justify-between border-b border-outline-variant bg-surface-high px-4">
+        <div className="flex items-center gap-2">
+          <Terminal size={16} className="text-primary" />
+          <h2 className="text-[13px] font-bold uppercase tracking-widest">Runtime Logs</h2>
         </div>
-        <div className="label-caps flex items-center gap-2">
-          <Wifi size={15} />
+        <div className="label-caps flex items-center gap-2 text-on-surface-variant">
+          <Wifi size={13} />
           {runtime.project_id ?? 'idle'}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto bg-surface-lowest p-4 font-mono text-[12px]">
-        {logs.length === 0 ? (
-          <div className="text-on-surface-variant">Waiting for runtime output...</div>
+
+      {/* Tab bar */}
+      <div className="flex min-h-9 items-end overflow-x-auto border-b border-outline-variant bg-surface scrollbar-none">
+        {tabs.map((tab) => {
+          const isActive = effectiveTab === tab;
+          const hasError = tab !== 'ALL' && (errorRoles[tab] ?? 0) > 0;
+          return (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`relative flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                isActive
+                  ? 'border-primary bg-surface-low text-primary'
+                  : 'border-transparent text-on-surface-variant hover:border-outline hover:bg-surface-low hover:text-on-surface'
+              }`}
+            >
+              {tab === 'ALL' ? (
+                <span className="opacity-70">≡</span>
+              ) : (
+                <span className={`h-1.5 w-1.5 rounded-full ${hasError ? 'bg-error' : isActive ? 'bg-primary' : 'bg-outline'}`} />
+              )}
+              {tab}
+              {tab !== 'ALL' && logs.filter((e) => (e.role ?? e.process ?? 'runtime') === tab).length > 0 && (
+                <span className={`ml-0.5 rounded px-1 text-[9px] ${isActive ? 'bg-primary/20 text-primary' : 'bg-surface-variant text-on-surface-variant'}`}>
+                  {logs.filter((e) => (e.role ?? e.process ?? 'runtime') === tab).length}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Log output */}
+      <div className="min-h-0 flex-1 overflow-y-auto bg-surface-lowest p-3 font-mono text-[11.5px] leading-relaxed">
+        {visibleLogs.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-on-surface-variant opacity-50">
+            {logs.length === 0 ? 'Waiting for runtime output...' : `No output from ${effectiveTab}`}
+          </div>
         ) : (
-          <div className="space-y-1">
-            {logs.slice(-250).map((entry, index) => (
-              <div
-                key={`${entry.timestamp ?? index}-${index}`}
-                className={`grid grid-cols-[76px_104px_1fr] gap-2 border-l-2 px-2 py-1 ${
-                  isErrorLog(entry)
-                    ? 'border-error bg-error/10 text-error'
-                    : 'border-outline-variant text-on-surface'
-                }`}
-              >
-                <span className="text-secondary">{formatLogTime(entry.timestamp)}</span>
-                <span className="text-tertiary">{entry.role ?? entry.process ?? 'runtime'}</span>
-                <span className="break-words">{entry.line ?? entry.message ?? JSON.stringify(entry)}</span>
-              </div>
-            ))}
+          <div className="space-y-0.5">
+            {visibleLogs.map((entry, index) => {
+              const role = entry.role ?? entry.process ?? 'runtime';
+              const isErr = isErrorLog(entry);
+              return (
+                <div
+                  key={`${entry.timestamp ?? index}-${index}`}
+                  className={`flex gap-2 border-l-2 px-2 py-0.5 ${
+                    isErr
+                      ? 'border-error bg-error/10 text-error'
+                      : entry.stream === 'stdout'
+                      ? 'border-primary/30 text-on-surface'
+                      : 'border-outline-variant text-on-surface-variant'
+                  }`}
+                >
+                  <span className="w-[68px] shrink-0 text-secondary opacity-60">{formatLogTime(entry.timestamp)}</span>
+                  {effectiveTab === 'ALL' && (
+                    <span className="w-[96px] shrink-0 truncate text-tertiary">{role}</span>
+                  )}
+                  <span className="min-w-0 break-all">{entry.line ?? entry.message ?? JSON.stringify(entry)}</span>
+                </div>
+              );
+            })}
+            <div ref={logEndRef} />
           </div>
         )}
       </div>
     </div>
   );
 }
+
 
 function MetricCard({
   icon,
@@ -749,18 +857,22 @@ function MetricCard({
 function ModeButton({
   active,
   tone,
+  disabled,
   onClick,
   children,
 }: {
   active: boolean;
   tone?: 'real';
+  disabled?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
     <button
       onClick={onClick}
-      className={`h-10 px-4 font-bold uppercase ${
+      disabled={disabled}
+      title={disabled ? 'Stop the runtime before switching mode' : undefined}
+      className={`h-10 px-4 font-bold uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         active
           ? tone === 'real'
             ? 'bg-tertiary text-black'

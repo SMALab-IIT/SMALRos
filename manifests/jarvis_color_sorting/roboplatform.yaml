@@ -9,7 +9,7 @@ project:
   icon: ""
 
 workspace:
-  ros2_path: "~/jarvis_ws"
+  ros2_path: "~/Music/jarvis_ws"
   ros2_distro: "humble"
 
 runtime:

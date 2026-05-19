@@ -14,9 +14,11 @@ class HardwareDevice(BaseModel):
 
 class LaunchStep(BaseModel):
     role: str
-    file: str
+    # Either a package-relative file path (+ optional args) OR a full command string
+    file: Optional[str] = None
     args: Optional[str] = None
-    readiness_signal: str
+    command: Optional[str] = None
+    readiness_signal: Optional[str] = None
 
 
 class LaunchSequence(BaseModel):
@@ -35,6 +37,9 @@ class WorkflowButton(BaseModel):
     action: str
     requires_running: bool = True
     allowed_modes: list[str] = ["simulation", "real"]
+    # Optional string to pipe into stdin (e.g. "y" or "n" for confirmation prompts)
+    stdin_input: Optional[str] = None
+
 
 
 class SafetyConfig(BaseModel):

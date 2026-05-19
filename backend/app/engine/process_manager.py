@@ -94,20 +94,33 @@ class ProcessManager:
         """Wrap command with workspace sourcing."""
         setup_bash = self._workspace_path / "install" / "setup.bash"
         ros2_setup = f"/opt/ros/{self._ros2_distro}/setup.bash"
-        return (
-            f"source {ros2_setup} && "
-            f"source {setup_bash} && "
-            f"{command}"
-        )
+
+        if setup_bash.exists():
+            return (
+                f"source {ros2_setup} && "
+                f"source {setup_bash} && "
+                f"{command}"
+            )
+        else:
+            logger.warning(
+                f"Workspace setup not found at {setup_bash} — "
+                "sourcing base ROS2 distro only."
+            )
+            return f"source {ros2_setup} && {command}"
+
 
     async def launch(
         self,
         role: str,
         command: str,
-        readiness_signal: str,
+        readiness_signal: Optional[str],
         timeout: Optional[float] = None,
     ) -> ManagedProcess:
-        """Launch a subprocess and wait for its readiness signal."""
+        """Launch a subprocess and wait for its readiness signal.
+
+        If readiness_signal is None, the process is launched and the method
+        returns after a short grace period (fire-and-continue mode).
+        """
         if timeout is None:
             timeout = settings.readiness_timeout_sec
 
@@ -135,15 +148,27 @@ class ProcessManager:
         managed.pid = proc.pid
         managed.state = "starting"
 
-        # Wait for readiness signal in combined stdout+stderr
-        ready = await self._wait_for_readiness(managed, readiness_signal, timeout)
-
-        if ready:
-            managed.state = "ready"
-            logger.info(f"[{role}] Ready (signal: '{readiness_signal}')")
+        if readiness_signal is None:
+            # Fire-and-continue: wait briefly to catch immediate crashes,
+            # then move on regardless so the next step can start.
+            _GRACE_SEC = 3.0
+            logger.info(f"[{role}] No readiness signal — continuing after {_GRACE_SEC}s grace period")
+            await asyncio.sleep(_GRACE_SEC)
+            if proc.returncode is not None:
+                managed.state = "crashed"
+                logger.error(f"[{role}] Process exited immediately (exit {proc.returncode})")
+            else:
+                managed.state = "ready"
+                logger.info(f"[{role}] Ready (fire-and-continue)")
         else:
-            managed.state = "crashed"
-            logger.error(f"[{role}] Failed to reach readiness within {timeout}s")
+            # Wait for readiness signal in combined stdout+stderr
+            ready = await self._wait_for_readiness(managed, readiness_signal, timeout)
+            if ready:
+                managed.state = "ready"
+                logger.info(f"[{role}] Ready (signal: '{readiness_signal}')")
+            else:
+                managed.state = "crashed"
+                logger.error(f"[{role}] Failed to reach readiness within {timeout}s")
 
         # Start background log reader (stderr merged into stdout)
         asyncio.create_task(self._read_stream(managed, "stdout", proc.stdout))
