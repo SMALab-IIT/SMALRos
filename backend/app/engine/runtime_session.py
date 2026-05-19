@@ -101,7 +101,7 @@ class RuntimeSession:
                 LaunchStep(
                     role="foxglove_bridge",
                     file="foxglove_bridge/foxglove_bridge_launch.xml",
-                    args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=10000000",
+                    args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=50000000 use_sim_time:=true",
                     readiness_signal="Starting foxglove_bridge"
                 )
             )

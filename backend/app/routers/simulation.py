@@ -69,11 +69,14 @@ async def foxglove_ws_proxy(websocket: WebSocket):
                     pass
 
             async def bridge_to_browser():
-                async for message in bridge:
-                    if isinstance(message, str):
-                        await websocket.send_text(message)
-                    else:
-                        await websocket.send_bytes(message)
+                try:
+                    async for message in bridge:
+                        if isinstance(message, str):
+                            await websocket.send_text(message)
+                        else:
+                            await websocket.send_bytes(message)
+                except Exception as e:
+                    logger.debug(f"Bridge to browser error: {e}")
 
             tasks = [
                 asyncio.create_task(browser_to_bridge()),
@@ -104,7 +107,7 @@ async def get_sim_viewer_url(request: Request):
     # works on localhost, LAN IP, and HTTPS dev tunnels.
     scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
     ws_scheme = "wss" if scheme == "https" else "ws"
-    host = request.headers.get("host", "localhost")
+    host = request.headers.get("x-forwarded-host", request.headers.get("host", "localhost"))
     if host.startswith("0.0.0.0"):
         host = host.replace("0.0.0.0", "localhost")
     ws_url = f"{ws_scheme}://{host}/simulation/ws/foxglove"

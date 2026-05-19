@@ -93,9 +93,17 @@ interface LogEntry {
   message?: string;
 }
 
-const API_BASE =
-  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE ??
-  'http://localhost:8001';
+function resolveApiBase(): string {
+  const isDev = import.meta.env.DEV;
+  if (isDev) {
+    const envBase = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE;
+    return envBase ?? 'http://localhost:8000';
+  }
+  // When built and served from FastAPI, always use the current origin
+  return window.location.origin;
+}
+
+const API_BASE = resolveApiBase();
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
