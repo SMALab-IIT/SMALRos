@@ -46,6 +46,25 @@ async def stop_project(req: StopRequest):
     return status
 
 
+from pydantic import BaseModel
+from typing import Optional
+
+class LegacyHaltRequest(BaseModel):
+    project_id: Optional[str] = None
+
+@router.post("/halt", response_model=RuntimeStatus)
+async def halt_project_legacy(req: Optional[LegacyHaltRequest] = None):
+    """Legacy compatibility endpoint for emergency halt."""
+    try:
+        from app.models.runtime import RuntimeCommand
+        status = await runtime_service.execute_command(RuntimeCommand.EMERGENCY_HALT)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return status
+
+
 @router.get("/status")
 async def get_runtime_status():
     """Get status of the active runtime session."""

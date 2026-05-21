@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from fastapi import APIRouter, HTTPException
 
 from app.models.runtime import RuntimeState
@@ -58,6 +59,7 @@ async def execute_workflow_action(action_label: str):
         shell_cmd = session._process_manager._build_shell_command(button.action)
 
         async def _run_workflow():
+            proc = None
             try:
                 await log_broadcaster.broadcast({
                     "role": "workflow",
@@ -72,7 +74,9 @@ async def execute_workflow_action(action_label: str):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=session._process_manager._build_env(),
+                    preexec_fn=os.setsid,
                 )
+                session._process_manager.register_ephemeral_process(proc)
 
                 # Pipe the configured stdin response to answer any prompts
                 async def _feed_stdin():
@@ -126,6 +130,8 @@ async def execute_workflow_action(action_label: str):
             except Exception as e:
                 await log_broadcaster.broadcast({"role": "workflow", "stream": "stderr", "line": f"{button.label} error: {e}"})
             finally:
+                if proc and session._process_manager:
+                    session._process_manager.unregister_ephemeral_process(proc)
                 _active_workflows.pop(workflow_key, None)
 
         task = asyncio.create_task(_run_workflow())
@@ -139,3 +145,22 @@ async def execute_workflow_action(action_label: str):
         }
 
     raise HTTPException(status_code=500, detail="Process manager not available")
+
+
+from pydantic import BaseModel
+from typing import Optional
+
+class LegacyWorkflowRequest(BaseModel):
+    action: Optional[str] = None
+    label: Optional[str] = None
+    action_label: Optional[str] = None
+    workflow: Optional[str] = None
+
+@router.post("/execute")
+async def execute_workflow_action_legacy(req: LegacyWorkflowRequest):
+    """Legacy compatibility endpoint for workflow execution."""
+    label = req.action_label or req.label or req.action or req.workflow
+    if not label:
+        raise HTTPException(status_code=400, detail="Workflow label not specified in request body")
+    return await execute_workflow_action(label)
+

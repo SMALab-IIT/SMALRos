@@ -1,15 +1,18 @@
-"""WebSocket endpoint for real-time log streaming to the frontend."""
+"""WebSocket endpoints for real-time log and telemetry streaming to the frontend."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
+import threading
+import time
 from collections import deque
+from typing import Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 logger = logging.getLogger(__name__)
-
 router = APIRouter()
 
 
@@ -50,6 +53,83 @@ class LogBroadcaster:
 log_broadcaster = LogBroadcaster()
 
 
+# Global telemetry state
+_telemetry_state = {
+    "joints": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "safety_state": "normal",
+    "mode": "simulation",
+}
+_telemetry_lock = threading.Lock()
+_telemetry_thread: Optional[threading.Thread] = None
+_telemetry_running = False
+
+
+def _ros2_telemetry_subscriber():
+    """Subscribes to ROS 2 /joint_states in the background.
+    Falls back to a smooth mock telemetry sine wave if ROS 2 dependencies are missing.
+    """
+    global _telemetry_running, _telemetry_state
+
+    try:
+        import rclpy
+        from rclpy.node import Node
+        from sensor_msgs.msg import JointState
+    except ImportError as e:
+        logger.warning(
+            f"ROS 2 subscriber deps not available ({e}). Starting MOCK telemetry loop..."
+        )
+        t = 0.0
+        while _telemetry_running:
+            # Generate a continuous smooth wave pattern for a 6-DoF robot arm
+            with _telemetry_lock:
+                _telemetry_state["joints"] = [
+                    math.sin(t) * 0.5,
+                    math.cos(t) * 0.4,
+                    math.sin(t * 1.5) * 0.6,
+                    math.cos(t * 0.8) * 0.3,
+                    math.sin(t * 2.0) * 0.5,
+                    math.cos(t * 1.2) * 0.4,
+                ]
+                _telemetry_state["safety_state"] = "normal"
+            t += 0.05
+            time.sleep(0.033)  # ~30Hz update rate
+        return
+
+    try:
+        if not rclpy.ok():
+            rclpy.init()
+        node = Node("roboplatform_telemetry_subscriber")
+
+        def _joint_callback(msg: JointState):
+            global _telemetry_state
+            if msg.position:
+                with _telemetry_lock:
+                    # Extract up to 6 joints for the robot arm
+                    _telemetry_state["joints"] = list(msg.position[:6])
+
+        node.create_subscription(JointState, "/joint_states", _joint_callback, 10)
+        logger.info("ROS 2 telemetry subscriber started on /joint_states")
+
+        while _telemetry_running:
+            rclpy.spin_once(node, timeout_sec=0.05)
+
+        node.destroy_node()
+    except Exception as e:
+        logger.warning(f"ROS 2 telemetry subscriber encountered an error: {e}")
+    finally:
+        logger.info("ROS 2 telemetry subscriber stopped")
+
+
+def _ensure_telemetry_subscriber():
+    """Starts the background telemetry thread if it is not already running."""
+    global _telemetry_thread, _telemetry_running
+    if _telemetry_thread and _telemetry_thread.is_alive():
+        return
+    _telemetry_running = True
+    _telemetry_thread = threading.Thread(target=_ros2_telemetry_subscriber, daemon=True)
+    _telemetry_thread.start()
+
+
 @router.websocket("/ws/logs")
 async def websocket_logs(ws: WebSocket):
     """Stream runtime logs to the frontend in real time."""
@@ -78,3 +158,20 @@ async def websocket_status(ws: WebSocket):
             await asyncio.sleep(1)
     except WebSocketDisconnect:
         pass
+
+
+@router.websocket("/ws/telemetry")
+async def websocket_telemetry(ws: WebSocket):
+    """Stream real-time joint states and safety telemetry to the tablet at 30Hz."""
+    await ws.accept()
+    _ensure_telemetry_subscriber()
+    try:
+        while True:
+            with _telemetry_lock:
+                data = dict(_telemetry_state)
+            await ws.send_json(data)
+            await asyncio.sleep(0.033)  # ~30Hz
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        logger.debug(f"Telemetry WebSocket closed: {e}")

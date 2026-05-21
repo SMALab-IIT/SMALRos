@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import signal
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -107,30 +109,39 @@ class RuntimeSession:
             )
 
         # Execute launch sequence
-        for step in steps:
-            # Use raw command if provided, otherwise derive from file + args
-            if step.command:
-                command = step.command
-            else:
-                command = self._build_command(step.file, step.args)
+        try:
+            for step in steps:
+                # Use raw command if provided, otherwise derive from file + args
+                if step.command:
+                    command = step.command
+                else:
+                    command = self._build_command(step.file, step.args)
 
-            managed = await self._process_manager.launch(
-                role=step.role,
-                command=command,
-                readiness_signal=step.readiness_signal,
-            )
+                managed = await self._process_manager.launch(
+                    role=step.role,
+                    command=command,
+                    readiness_signal=step.readiness_signal,
+                )
 
-            if managed.state == "crashed":
-                self.state = RuntimeState.ERROR
-                self.error_message = f"Launch failed at step '{step.role}': readiness signal not detected"
-                return self.get_status()
+                if managed.state == "crashed":
+                    await self.stop()
+                    self.state = RuntimeState.ERROR
+                    self.error_message = f"Launch failed at step '{step.role}': readiness signal not detected"
+                    return self.get_status()
 
-            # Verify process is still alive (guard against false readiness from stale node output)
-            if managed.process and managed.process.returncode is not None:
-                self.state = RuntimeState.ERROR
-                self.error_message = f"Process '{step.role}' exited immediately after readiness signal (exit {managed.process.returncode}). Stale ROS2 nodes may be interfering."
-                logger.error(self.error_message)
-                return self.get_status()
+                # Verify process is still alive (guard against false readiness from stale node output)
+                if managed.process and managed.process.returncode is not None:
+                    await self.stop()
+                    self.state = RuntimeState.ERROR
+                    self.error_message = f"Process '{step.role}' exited immediately after readiness signal (exit {managed.process.returncode}). Stale ROS2 nodes may be interfering."
+                    logger.error(self.error_message)
+                    return self.get_status()
+        except Exception as e:
+            logger.exception("Exception during runtime launch sequence")
+            await self.stop()
+            self.state = RuntimeState.ERROR
+            self.error_message = f"Launch failed due to exception: {str(e)}"
+            return self.get_status()
 
         self.state = RuntimeState.RUNNING
         logger.info(f"Project '{self.project_id}' running in {mode.value} mode")
@@ -208,16 +219,39 @@ class RuntimeSession:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=self._process_manager._build_env(),
+            preexec_fn=os.setsid,
         )
-        stdout, stderr = await proc.communicate()
+        self._process_manager.register_ephemeral_process(proc)
+        try:
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+            except asyncio.TimeoutError:
+                try:
+                    pgid = os.getpgid(proc.pid)
+                    logger.warning(f"Emergency halt command timed out; killing process group pgid {pgid}")
+                    os.killpg(pgid, signal.SIGKILL)
+                except Exception as e:
+                    logger.debug(f"Failed to killpg for emergency halt process {proc.pid}: {e}")
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                stdout, stderr = await proc.communicate()
+                timeout_msg = "Emergency halt command timed out after 5.0 seconds"
+                logger.warning(timeout_msg)
+                self._on_log("safety", "stderr", timeout_msg)
+        finally:
+            self._process_manager.unregister_ephemeral_process(proc)
+
         for line in stdout.decode("utf-8", errors="replace").splitlines():
             self._on_log("safety", "stdout", line)
         for line in stderr.decode("utf-8", errors="replace").splitlines():
             self._on_log("safety", "stderr", line)
 
-        if proc.returncode != 0:
-            self.error_message = f"Emergency halt command failed with exit {proc.returncode}"
+        if proc.returncode is None or proc.returncode != 0:
+            self.error_message = f"Emergency halt command failed or timed out with exit {proc.returncode}"
             self._on_log("safety", "stderr", self.error_message)
+
 
         return self.get_status()
 

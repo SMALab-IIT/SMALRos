@@ -38,6 +38,19 @@ class ProcessManager:
         self._ros2_distro = ros2_distro
         self._processes: dict[str, ManagedProcess] = {}
         self._log_callbacks: list[Callable[[str, str, str], None]] = []
+        self._ephemeral_processes: list[asyncio.subprocess.Process] = []
+
+    def register_ephemeral_process(self, proc: asyncio.subprocess.Process) -> None:
+        """Register an ephemeral subprocess so it can be terminated on stop/shutdown."""
+        self._ephemeral_processes.append(proc)
+
+    def unregister_ephemeral_process(self, proc: asyncio.subprocess.Process) -> None:
+        """Unregister an ephemeral subprocess once it has finished."""
+        if proc in self._ephemeral_processes:
+            try:
+                self._ephemeral_processes.remove(proc)
+            except ValueError:
+                pass
 
     @property
     def processes(self) -> dict[str, ManagedProcess]:
@@ -283,8 +296,30 @@ class ProcessManager:
         for role in roles:
             await self.stop(role)
         self._processes.clear()
+        # Kill any active ephemeral/workflow processes
+        await self._stop_ephemeral_processes()
         # Kill any surviving ROS2 nodes that may outlive the launch process
         await self._kill_stale_ros2_nodes()
+
+    async def _stop_ephemeral_processes(self) -> None:
+        """Stop all tracked ephemeral/workflow processes."""
+        for proc in list(self._ephemeral_processes):
+            if proc.returncode is None:
+                try:
+                    pgid = os.getpgid(proc.pid)
+                    logger.info(f"Killing ephemeral process group pgid {pgid} (parent pid {proc.pid})")
+                    os.killpg(pgid, signal.SIGKILL)
+                except Exception as e:
+                    logger.debug(f"Failed to killpg for ephemeral process {proc.pid}: {e}")
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=1.0)
+                except Exception:
+                    pass
+        self._ephemeral_processes.clear()
 
     async def _kill_stale_ros2_nodes(self) -> None:
         """Kill common ROS2 nodes that may survive a ros2 launch stop."""
@@ -299,6 +334,14 @@ class ProcessManager:
             "controller_manager",
             "color_detector",
             "foxglove_bridge",
+            "jaka",
+            "onrobot",
+            "iit_logo",
+            "safety_camera",
+            "spawner",
+            "ros2 launch",
+            "ros2 service",
+            "moveit_server",
         ]
         for pattern in stale_patterns:
             try:

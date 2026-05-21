@@ -1,0 +1,38 @@
+name: roboplatform_flutter
+description: A high-performance Flutter tablet control application and 3D kinematics visualizer for RoboPlatform.
+version: 1.0.0+1
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State management and UI architecture
+  flutter_riverpod: ^2.5.1
+
+  # REST API and WebSocket communication
+  dio: ^5.7.0
+  web_socket_channel: ^3.0.1
+
+  # Dynamic 3D model caching & rendering
+  flutter_3d_controller: ^1.2.1
+  path_provider: ^2.1.3
+
+  # Hardware-accelerated camera stream rendering
+  flutter_vlc_player: ^7.4.1
+  lucide_icons_flutter: ^3.1.14+1
+  webview_flutter: ^4.9.0
+
+  # Premium iconography
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/

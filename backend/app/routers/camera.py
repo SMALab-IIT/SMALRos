@@ -20,8 +20,34 @@ _subscriber_thread: Optional[threading.Thread] = None
 _running = False
 
 
+def _get_target_camera_topic() -> str:
+    """Get the correct camera topic based on the active session and mode."""
+    try:
+        from app.services.runtime_service import runtime_service
+        from app.models.runtime import RuntimeMode
+
+        session = runtime_service.active_session
+        if not session or not session.manifest:
+            return "/camera/color/image_raw"
+
+        # 1. Check if the manifest explicitly defines a camera_feed topic
+        if session.manifest.topics:
+            for t in session.manifest.topics:
+                if getattr(t, "display_type", None) == "camera_feed":
+                    return t.topic
+
+        # 2. Fall back based on active runtime mode
+        if session.mode == RuntimeMode.REAL:
+            return "/zed/zed_node/left/image_rect_color"
+        else:
+            return "/camera/color/image_raw"
+    except Exception as e:
+        logger.warning(f"Error determining camera topic: {e}")
+        return "/camera/color/image_raw"
+
+
 def _ros2_camera_subscriber():
-    """Background thread that subscribes to /camera/image_raw and captures frames."""
+    """Background thread that subscribes to ROS2 camera topic and captures frames."""
     global _latest_frame, _running
 
     try:
@@ -35,7 +61,7 @@ def _ros2_camera_subscriber():
 
     try:
         if not rclpy.ok():
-            rclpy.init(args=None)
+            rclpy.init()
         node = Node("roboplatform_camera_subscriber")
         bridge = CvBridge()
 
@@ -49,10 +75,22 @@ def _ros2_camera_subscriber():
             except Exception as e:
                 logger.debug(f"Camera frame error: {e}")
 
-        node.create_subscription(Image, "/camera/image_raw", _image_callback, 10)
-        logger.info("Camera subscriber started on /camera/image_raw")
+        current_topic = _get_target_camera_topic()
+        sub = node.create_subscription(Image, current_topic, _image_callback, 10)
+        logger.info(f"Camera subscriber started on {current_topic}")
 
         while _running:
+            target_topic = _get_target_camera_topic()
+            if target_topic != current_topic:
+                logger.info(f"Camera topic changing from {current_topic} to {target_topic}")
+                try:
+                    node.destroy_subscription(sub)
+                except Exception as e:
+                    logger.debug(f"Error destroying subscription: {e}")
+                current_topic = target_topic
+                sub = node.create_subscription(Image, current_topic, _image_callback, 10)
+                logger.info(f"Camera subscriber switched to {current_topic}")
+
             rclpy.spin_once(node, timeout_sec=0.05)
 
         node.destroy_node()
