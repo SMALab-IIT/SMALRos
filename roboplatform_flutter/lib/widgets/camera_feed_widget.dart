@@ -1,5 +1,6 @@
 // lib/widgets/camera_feed_widget.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -24,7 +25,11 @@ class CameraFeedWidget extends StatefulWidget {
 class _CameraFeedWidgetState extends State<CameraFeedWidget> {
   VlcPlayerController? _vlcViewController;
   WebSocketChannel? _wsChannel;
-  Stream<dynamic>? _wsStream;
+  StreamSubscription? _wsSubscription;
+  Timer? _reconnectTimer;
+  
+  Uint8List? _frameBytes;
+  String? _errorMessage;
   bool _isStreaming = true;
   late bool _webSocketMode;
 
@@ -54,14 +59,93 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
   }
 
   void _initWebSocket() {
-    _wsChannel = WebSocketChannel.connect(Uri.parse(widget.streamUrl));
-    _wsStream = _wsChannel!.stream.asBroadcastStream();
+    _reconnectTimer?.cancel();
+    _wsSubscription?.cancel();
+    _wsChannel?.sink.close();
+
+    if (!_isStreaming) return;
+
+    try {
+      _wsChannel = WebSocketChannel.connect(Uri.parse(widget.streamUrl));
+      _wsSubscription = _wsChannel!.stream.listen(
+        (data) {
+          try {
+            final Map<String, dynamic> msg = jsonDecode(data as String);
+            final String base64Frame = msg['frame'] ?? '';
+            if (base64Frame.isNotEmpty) {
+              final decoded = base64Decode(base64Frame);
+              setState(() {
+                _frameBytes = decoded;
+                _errorMessage = null;
+              });
+            }
+          } catch (e) {
+            // Silently ignore single corrupt frames to maintain smooth feed
+          }
+        },
+        onError: (err) {
+          setState(() {
+            _errorMessage = err.toString();
+          });
+          _scheduleReconnect();
+        },
+        onDone: () {
+          _scheduleReconnect();
+        },
+        cancelOnError: true,
+      );
+    } catch (e) {
+      setState(() {
+        _errorMessage = e.toString();
+      });
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    _reconnectTimer?.cancel();
+    if (!_isStreaming || !mounted) return;
+    _reconnectTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _isStreaming) {
+        _initWebSocket();
+      }
+    });
+  }
+
+  void _cleanup() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _wsSubscription?.cancel();
+    _wsSubscription = null;
+    _wsChannel?.sink.close();
+    _wsChannel = null;
+    _vlcViewController?.dispose();
+    _vlcViewController = null;
+  }
+
+  @override
+  void didUpdateWidget(CameraFeedWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.streamUrl != widget.streamUrl || oldWidget.useWebSocketProxy != widget.useWebSocketProxy) {
+      setState(() {
+        _webSocketMode = kIsWeb || widget.useWebSocketProxy;
+        _frameBytes = null;
+        _errorMessage = null;
+      });
+      _cleanup();
+      if (_isStreaming) {
+        if (_webSocketMode) {
+          _initWebSocket();
+        } else {
+          _initVlc();
+        }
+      }
+    }
   }
 
   @override
   void dispose() {
-    _vlcViewController?.dispose();
-    _wsChannel?.sink.close();
+    _cleanup();
     super.dispose();
   }
 
@@ -119,14 +203,10 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
                             if (_webSocketMode) {
                               _initWebSocket();
                             } else {
-                              _vlcViewController?.play();
+                              _initVlc();
                             }
                           } else {
-                            if (_webSocketMode) {
-                              _wsChannel?.sink.close();
-                            } else {
-                              _vlcViewController?.pause();
-                            }
+                            _cleanup();
                           }
                         });
                       },
@@ -175,47 +255,53 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
   }
 
   Widget _buildWebSocketFeed() {
-    if (_wsStream == null) return const SizedBox();
-    return StreamBuilder(
-      stream: _wsStream,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              'Stream error: ${snapshot.error}',
-              style: const TextStyle(color: Color(0xFFF38BA8)),
-            ),
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(color: Color(0xFFF38BA8)),
-          );
-        }
+    if (_errorMessage != null && _frameBytes == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(LucideIcons.wifiOff, color: Color(0xFFF38BA8), size: 40),
+              const SizedBox(height: 12),
+              const Text(
+                'Camera Connection Lost',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Attempting auto-reconnect...\n${_errorMessage!}',
+                style: const TextStyle(color: Colors.grey, fontSize: 11),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
-        try {
-          final Map<String, dynamic> msg = jsonDecode(snapshot.data as String);
-          final String base64Frame = msg['frame'] ?? '';
-          if (base64Frame.isEmpty) {
-            return const Center(
-              child: Text('Frame empty', style: TextStyle(color: Colors.grey)),
-            );
-          }
-          final imageBytes = base64Decode(base64Frame);
-          return Image.memory(
-            imageBytes,
-            fit: BoxFit.contain,
-            gaplessPlayback: true,
-          );
-        } catch (e) {
-          return Center(
-            child: Text(
-              'Error decoding frame: $e',
-              style: const TextStyle(color: Color(0xFFF38BA8), fontSize: 12),
+    if (_frameBytes == null) {
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(color: Color(0xFFF38BA8)),
+            SizedBox(height: 12),
+            Text(
+              'Connecting to live feed...',
+              style: TextStyle(color: Colors.grey, fontSize: 13),
             ),
-          );
-        }
-      },
+          ],
+        ),
+      );
+    }
+
+    return Image.memory(
+      _frameBytes!,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      width: double.infinity,
+      height: double.infinity,
     );
   }
 }

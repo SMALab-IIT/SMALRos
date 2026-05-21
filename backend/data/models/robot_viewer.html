@@ -67,11 +67,11 @@
         controls.target.set(0, 0, 0.4);
 
         // Lighting
-        const ambientLight = new THREE.AmbientLight(0x313244, 1.5);
+        const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
         scene.add(ambientLight);
 
         // Warm Key Light
-        const keyLight = new THREE.DirectionalLight(0xf9e2af, 2.5);
+        const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
         keyLight.position.set(2, 2, 3);
         keyLight.castShadow = true;
         keyLight.shadow.mapSize.width = 1024;
@@ -80,12 +80,12 @@
         scene.add(keyLight);
 
         // Cool Fill/Rim Light
-        const fillLight = new THREE.DirectionalLight(0x89b4fa, 1.5);
+        const fillLight = new THREE.DirectionalLight(0x89b4fa, 1.2);
         fillLight.position.set(-2, -2, 2);
         scene.add(fillLight);
 
         // Top Down Soft Light
-        const topLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        const topLight = new THREE.DirectionalLight(0xffffff, 1.5);
         topLight.position.set(0, 0, 4);
         scene.add(topLight);
 
@@ -110,7 +110,7 @@
         });
 
         // Function to customize mesh shadows and materials
-        function configureMesh(model, colorHex, metalness = 0.8, roughness = 0.2) {
+        function configureMesh(model, colorHex, metalness = 0.1, roughness = 0.5) {
             model.traverse((child) => {
                 if (child.isMesh) {
                     child.castShadow = true;
@@ -144,18 +144,18 @@
             setTimeout(() => loadingEl.remove(), 500);
 
             // Style components
-            configureMesh(link0, 0x1e1e2e, 0.4, 0.4); // Dark base
-            configureMesh(link1, 0xeff1f5, 0.8, 0.2); // Silver/White joints
-            configureMesh(link2, 0xdcdfe4, 0.8, 0.2);
-            configureMesh(link3, 0xeff1f5, 0.8, 0.2);
-            configureMesh(link4, 0xdcdfe4, 0.8, 0.2);
-            configureMesh(link5, 0xeff1f5, 0.8, 0.2);
-            configureMesh(link6, 0xdcdfe4, 0.8, 0.2);
+            configureMesh(link0, 0x313244, 0.1, 0.5); // Dark base, visible
+            configureMesh(link1, 0xeff1f5, 0.1, 0.5); // Silver/White joints
+            configureMesh(link2, 0xdcdfe4, 0.1, 0.5);
+            configureMesh(link3, 0xeff1f5, 0.1, 0.5);
+            configureMesh(link4, 0xdcdfe4, 0.1, 0.5);
+            configureMesh(link5, 0xeff1f5, 0.1, 0.5);
+            configureMesh(link6, 0xdcdfe4, 0.1, 0.5);
 
-            configureMesh(gripperBase, 0x7287fd, 0.7, 0.3); // Premium blue base
-            configureMesh(cameraMount, 0xe64553, 0.6, 0.4); // Red camera mount
-            configureMesh(leftFinger, 0x4c4f69, 0.8, 0.2);  // Dark metal fingers
-            configureMesh(rightFinger, 0x4c4f69, 0.8, 0.2);
+            configureMesh(gripperBase, 0x7287fd, 0.1, 0.5); // Premium blue base
+            configureMesh(cameraMount, 0xe64553, 0.1, 0.5); // Red camera mount
+            configureMesh(leftFinger, 0x4c4f69, 0.1, 0.5);  // Dark metal fingers
+            configureMesh(rightFinger, 0x4c4f69, 0.1, 0.5);
 
             // Scale gripper components (SolidWorks export units are mm, ROS expects m)
             const gripperScale = 0.001;

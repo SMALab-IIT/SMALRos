@@ -10,18 +10,36 @@ class LogMessage {
   final String timestamp;
   final String level;
   final String message;
+  final String role;
+  final String stream;
 
   LogMessage({
     required this.timestamp,
     required this.level,
     required this.message,
+    required this.role,
+    required this.stream,
   });
 
   factory LogMessage.fromJson(Map<String, dynamic> json) {
+    final message = json['line'] ?? json['message'] ?? '';
+    final String stream = json['stream'] ?? 'stdout';
+    final String role = json['role'] ?? 'system';
+    
+    String level = json['level'] ?? 'INFO';
+    if (stream == 'stderr') {
+      level = 'ERROR';
+    }
+
+    final String timestamp = json['timestamp'] ?? 
+        DateTime.now().toIso8601String().substring(11, 19);
+
     return LogMessage(
-      timestamp: json['timestamp'] ?? '',
-      level: json['level'] ?? 'INFO',
-      message: json['message'] ?? '',
+      timestamp: timestamp,
+      level: level,
+      message: message,
+      role: role,
+      stream: stream,
     );
   }
 }
@@ -46,6 +64,7 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
   WebSocketChannel? _wsChannel;
   StreamSubscription? _subscription;
   bool _autoScroll = true;
+  String _selectedRole = 'all';
 
   @override
   void initState() {
@@ -100,6 +119,8 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
         timestamp: DateTime.now().toIso8601String().substring(11, 19),
         level: 'SYSTEM',
         message: msg,
+        role: 'system',
+        stream: 'stdout',
       ));
     });
     _scrollToBottom();
@@ -126,6 +147,50 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
         }
       });
     }
+  }
+
+  Set<String> get _availableRoles {
+    final Set<String> roles = {'all'};
+    for (var log in _logsBuffer) {
+      if (log.role.isNotEmpty) {
+        roles.add(log.role);
+      }
+    }
+    return roles;
+  }
+
+  String _getRoleDisplayName(String role) {
+    switch (role.toLowerCase()) {
+      case 'all':
+        return 'All Terminals';
+      case 'system':
+        return 'System Session';
+      case 'sim_stack':
+        return 'Simulation Stack';
+      case 'robot_driver':
+        return 'Robot Driver';
+      case 'moveit_config':
+        return 'MoveIt Planning';
+      case 'workflow':
+        return 'Workflow Runner';
+      default:
+        return role
+            .replaceAll('_', ' ')
+            .split(' ')
+            .map((str) => str.isNotEmpty
+                ? '${str[0].toUpperCase()}${str.substring(1)}'
+                : '')
+            .join(' ');
+    }
+  }
+
+  List<LogMessage> get _filteredLogs {
+    if (_selectedRole == 'all') {
+      return _logsBuffer;
+    }
+    return _logsBuffer
+        .where((log) => log.role.toLowerCase() == _selectedRole.toLowerCase())
+        .toList();
   }
 
   @override
@@ -156,10 +221,10 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
               children: [
                 Row(
                   children: [
-                    Icon(LucideIcons.terminal, size: 16, color: const Color(0xFFA6E3A1)),
+                    const Icon(LucideIcons.terminal, size: 16, color: Color(0xFFA6E3A1)),
                     const SizedBox(width: 8),
                     const Text(
-                      'Terminal Logs',
+                      'Console',
                       style: TextStyle(
                         color: Color(0xFFCDD6F4),
                         fontFamily: 'monospace',
@@ -167,9 +232,51 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                         fontSize: 13,
                       ),
                     ),
+                    const SizedBox(width: 12),
+                    // Terminal instances selector
+                    Container(
+                      height: 24,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF313244),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: const Color(0xFF45475A)),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _selectedRole,
+                          dropdownColor: const Color(0xFF1E1E2E),
+                          icon: const Padding(
+                            padding: EdgeInsets.only(left: 4),
+                            child: Icon(LucideIcons.chevronDown, size: 10, color: Color(0xFFCDD6F4)),
+                          ),
+                          isDense: true,
+                          style: const TextStyle(
+                            color: Color(0xFFCDD6F4),
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                          ),
+                          onChanged: (String? newValue) {
+                            if (newValue != null) {
+                              setState(() {
+                                _selectedRole = newValue;
+                              });
+                              _scrollToBottom();
+                            }
+                          },
+                          items: _availableRoles
+                              .map<DropdownMenuItem<String>>((String role) {
+                            return DropdownMenuItem<String>(
+                              value: role,
+                              child: Text(_getRoleDisplayName(role)),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     Text(
-                      '(${_logsBuffer.length} lines)',
+                      '(${_filteredLogs.length} lines)',
                       style: const TextStyle(color: Colors.grey, fontSize: 11),
                     )
                   ],
@@ -212,7 +319,7 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                     ),
                     const SizedBox(width: 8),
                     IconButton(
-                      icon: Icon(LucideIcons.trash2, size: 14, color: const Color(0xFFF38BA8)),
+                      icon: const Icon(LucideIcons.trash2, size: 14, color: Color(0xFFF38BA8)),
                       onPressed: () {
                         setState(() {
                           _logsBuffer.clear();
@@ -232,9 +339,9 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
               padding: const EdgeInsets.all(8.0),
               child: ListView.builder(
                 controller: _scrollController,
-                itemCount: _logsBuffer.length,
+                itemCount: _filteredLogs.length,
                 itemBuilder: (context, index) {
-                  final log = _logsBuffer[index];
+                  final log = _filteredLogs[index];
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2.0),
                     child: RichText(
@@ -249,6 +356,13 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                             text: '[${log.timestamp}] ',
                             style: const TextStyle(color: Color(0xFF9399B2)),
                           ),
+                          if (_selectedRole == 'all' && log.role.isNotEmpty && log.role != 'system')
+                            TextSpan(
+                              text: '${log.role.toUpperCase()} ',
+                              style: const TextStyle(
+                                  color: Color(0xFFB4BEFE),
+                                  fontWeight: FontWeight.bold),
+                            ),
                           TextSpan(
                             text: '${log.level.padRight(5)} ',
                             style: TextStyle(color: _getLevelColor(log.level), fontWeight: FontWeight.bold),
