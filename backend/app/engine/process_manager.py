@@ -68,6 +68,9 @@ class ProcessManager:
         # Force Python subprocesses (ros2 run *.py nodes) to flush stdout/stderr
         # immediately instead of block-buffering when writing to a pipe.
         env["PYTHONUNBUFFERED"] = "1"
+        # Force Gazebo to run offline to prevent hangs while downloading models from fuel
+        env["IGN_FUEL_FORCE_OFFLINE"] = "1"
+        env["GZ_FUEL_FORCE_OFFLINE"] = "1"
         # Ensure GUI apps (Gazebo, RViz2) can connect to the display
         if "DISPLAY" not in env:
             env["DISPLAY"] = ":0"

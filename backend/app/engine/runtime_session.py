@@ -89,21 +89,29 @@ class RuntimeSession:
         await self._process_manager._kill_stale_ros2_nodes()
 
         # Get launch sequence for the selected mode
-        # Get launch sequence for the selected mode
-        steps = list(
+        raw_steps = (
             self.manifest.launch_sequence.simulation
             if mode == RuntimeMode.SIMULATION
             else self.manifest.launch_sequence.real
         )
+        steps = []
+        for step in raw_steps:
+            is_foxglove = (
+                step.role in ("foxglove", "foxglove_bridge")
+                or (step.file and "foxglove_bridge" in step.file)
+            )
+            if not is_foxglove:
+                steps.append(step)
 
-        # Automatically inject Foxglove Bridge for SIMULATION mode
-        if mode == RuntimeMode.SIMULATION and settings.bridge_enabled:
+        # Automatically inject Foxglove Bridge for BOTH simulation and real modes
+        if settings.bridge_enabled:
             from app.models.project import LaunchStep
+            use_sim_time_str = "true" if mode == RuntimeMode.SIMULATION else "false"
             steps.append(
                 LaunchStep(
                     role="foxglove_bridge",
                     file="foxglove_bridge/foxglove_bridge_launch.xml",
-                    args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=50000000 use_sim_time:=true",
+                    args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=50000000 use_sim_time:={use_sim_time_str}",
                     readiness_signal="Server listening on port"
                 )
             )
@@ -124,10 +132,18 @@ class RuntimeSession:
                 )
 
                 if managed.state == "crashed":
-                    await self.stop()
-                    self.state = RuntimeState.ERROR
-                    self.error_message = f"Launch failed at step '{step.role}': readiness signal not detected"
-                    return self.get_status()
+                    if mode == RuntimeMode.SIMULATION and managed.process and managed.process.returncode is None:
+                        logger.warning(
+                            f"Launch step '{step.role}' failed to detect readiness signal "
+                            f"'{step.readiness_signal}' within timeout, but continuing since "
+                            f"it is in simulation mode and the process is still running."
+                        )
+                        managed.state = "ready"
+                    else:
+                        await self.stop()
+                        self.state = RuntimeState.ERROR
+                        self.error_message = f"Launch failed at step '{step.role}': readiness signal not detected"
+                        return self.get_status()
 
                 # Verify process is still alive (guard against false readiness from stale node output)
                 if managed.process and managed.process.returncode is not None:
@@ -192,6 +208,13 @@ class RuntimeSession:
 
     async def emergency_halt(self) -> RuntimeStatus:
         """Trigger the manifest-defined emergency halt command without shutting down ROS."""
+        if self.safety_state == SafetyState.EMERGENCY_HALTED:
+            self.safety_state = SafetyState.NORMAL
+            self.error_message = None
+            logger.info("Emergency halt reset to normal")
+            self._on_log("safety", "stdout", "Emergency halt reset: system restored to NORMAL safety state.")
+            return self.get_status()
+
         self.safety_state = SafetyState.EMERGENCY_HALTED
         command = self.manifest.safety.emergency_halt_command
 

@@ -14,7 +14,14 @@ class TelemetryService {
   Stream<RobotTelemetry> get telemetryStream {
     _channel = WebSocketChannel.connect(Uri.parse(_wsUrl));
     return _channel!.stream.map((event) {
-      final Map<String, dynamic> data = jsonDecode(event as String);
+      Map<String, dynamic> data;
+      if (event is Map) {
+        data = Map<String, dynamic>.from(event);
+      } else if (event is String) {
+        data = jsonDecode(event);
+      } else {
+        throw FormatException("Unsupported WebSocket event type: ${event.runtimeType}");
+      }
       return RobotTelemetry.fromJson(data);
     });
   }

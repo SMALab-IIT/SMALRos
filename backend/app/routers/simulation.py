@@ -35,7 +35,7 @@ async def foxglove_ws_proxy(websocket: WebSocket):
     "foxglove.websocket.v1" but foxglove_bridge >=3.x expects "foxglove.sdk.v1".
     """
     port = _settings.gazebo_port
-    bridge_uri = f"ws://localhost:{port}"
+    bridge_uri = f"ws://127.0.0.1:{port}"
 
     # Accept with whatever subprotocol the browser requests (Foxglove Studio
     # sends "foxglove.websocket.v1"; newer clients may send "foxglove.sdk.v1").
@@ -47,7 +47,7 @@ async def foxglove_ws_proxy(websocket: WebSocket):
         if val:
             requested = val.split(",")[0].strip()
             break
-    await websocket.accept(subprotocol=requested or "foxglove.websocket.v1")
+    await websocket.accept(subprotocol=requested)
 
     try:
         async with websockets.client.connect(
@@ -65,8 +65,14 @@ async def foxglove_ws_proxy(websocket: WebSocket):
                             await bridge.send(data["text"])
                         elif data.get("bytes") is not None:
                             await bridge.send(data["bytes"])
-                except (WebSocketDisconnect, Exception):
+                except Exception:
                     pass
+                finally:
+                    # Close bridge to signal the bridge_to_browser coroutine to exit
+                    try:
+                        await bridge.close()
+                    except Exception:
+                        pass
 
             async def bridge_to_browser():
                 try:
@@ -75,24 +81,37 @@ async def foxglove_ws_proxy(websocket: WebSocket):
                             await websocket.send_text(message)
                         else:
                             await websocket.send_bytes(message)
+                except (WebSocketDisconnect, websockets.exceptions.ConnectionClosed):
+                    pass
+                except RuntimeError as e:
+                    # Ignore ASGI unexpected message warnings on quick tab closes
+                    if "websocket.send" not in str(e):
+                        logger.warning(f"Bridge to browser runtime error: {e}")
                 except Exception as e:
-                    logger.debug(f"Bridge to browser error: {e}")
+                    logger.debug(f"Bridge to browser closed: {e}")
+                finally:
+                    # Close client websocket to signal browser_to_bridge to exit
+                    try:
+                        await websocket.close()
+                    except Exception:
+                        pass
 
-            tasks = [
-                asyncio.create_task(browser_to_bridge()),
-                asyncio.create_task(bridge_to_browser()),
-            ]
-            _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for t in pending:
-                t.cancel()
+            await asyncio.gather(browser_to_bridge(), bridge_to_browser(), return_exceptions=True)
 
-    except websockets.exceptions.WebSocketException as e:
-        logger.debug(f"[foxglove_proxy] Bridge not reachable: {e}")
-        await websocket.close(code=1011, reason="Bridge unavailable")
+    except (websockets.exceptions.WebSocketException, OSError) as e:
+        logger.warning(f"[foxglove_proxy] Bridge not reachable: {e}")
+        try:
+            await websocket.close(code=1011, reason="Bridge unavailable")
+        except Exception:
+            pass
     except WebSocketDisconnect:
         pass
     except Exception as e:
-        logger.debug(f"[foxglove_proxy] Closed: {e}")
+        logger.warning(f"[foxglove_proxy] Closed: {e}", exc_info=True)
+        try:
+            await websocket.close(code=1011, reason="Closed due to error")
+        except Exception:
+            pass
 
 
 @router.get("/viewer")
@@ -122,12 +141,13 @@ async def get_sim_viewer_url(request: Request):
         "ds.url": f"ws://localhost:{_settings.gazebo_port}",
     })
 
-    bridge_status = "stopped"
-    bridge_pid = None
-    bridge_error = None
+    from app.services.simulation_service import simulation_service
+    bridge_status = simulation_service.bridge_status
+    bridge_pid = simulation_service.pid
+    bridge_error = simulation_service.error
 
     status = runtime_service.get_status()
-    if status:
+    if status and status.state != "idle":
         if status.state == "starting":
             bridge_status = "starting"
         elif status.state == "error":

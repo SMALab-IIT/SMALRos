@@ -219,67 +219,76 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    const Icon(LucideIcons.terminal, size: 16, color: Color(0xFFA6E3A1)),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Console',
-                      style: TextStyle(
-                        color: Color(0xFFCDD6F4),
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // Terminal instances selector
-                    Container(
-                      height: 24,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF313244),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xFF45475A)),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: _selectedRole,
-                          dropdownColor: const Color(0xFF1E1E2E),
-                          icon: const Padding(
-                            padding: EdgeInsets.only(left: 4),
-                            child: Icon(LucideIcons.chevronDown, size: 10, color: Color(0xFFCDD6F4)),
-                          ),
-                          isDense: true,
-                          style: const TextStyle(
-                            color: Color(0xFFCDD6F4),
-                            fontSize: 11,
-                            fontFamily: 'monospace',
-                          ),
-                          onChanged: (String? newValue) {
-                            if (newValue != null) {
-                              setState(() {
-                                _selectedRole = newValue;
-                              });
-                              _scrollToBottom();
-                            }
-                          },
-                          items: _availableRoles
-                              .map<DropdownMenuItem<String>>((String role) {
-                            return DropdownMenuItem<String>(
-                              value: role,
-                              child: Text(_getRoleDisplayName(role)),
-                            );
-                          }).toList(),
+                Expanded(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.terminal, size: 16, color: Color(0xFFA6E3A1)),
+                      const SizedBox(width: 6),
+                      const Text(
+                        'Console',
+                        style: TextStyle(
+                          color: Color(0xFFCDD6F4),
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '(${_filteredLogs.length} lines)',
-                      style: const TextStyle(color: Colors.grey, fontSize: 11),
-                    )
-                  ],
+                      const SizedBox(width: 8),
+                      // Terminal instances selector
+                      Flexible(
+                        child: Container(
+                          height: 24,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF313244),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: const Color(0xFF45475A)),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              isExpanded: true,
+                              value: _selectedRole,
+                              dropdownColor: const Color(0xFF1E1E2E),
+                              icon: const Padding(
+                                padding: EdgeInsets.only(left: 4),
+                                child: Icon(LucideIcons.chevronDown, size: 10, color: Color(0xFFCDD6F4)),
+                              ),
+                              isDense: true,
+                              style: const TextStyle(
+                                color: Color(0xFFCDD6F4),
+                                fontSize: 11,
+                                fontFamily: 'monospace',
+                              ),
+                              onChanged: (String? newValue) {
+                                if (newValue != null) {
+                                  setState(() {
+                                    _selectedRole = newValue;
+                                  });
+                                  _scrollToBottom();
+                                }
+                              },
+                              items: _availableRoles
+                                  .map<DropdownMenuItem<String>>((String role) {
+                                return DropdownMenuItem<String>(
+                                  value: role,
+                                  child: Text(
+                                    _getRoleDisplayName(role),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '(${_filteredLogs.length})',
+                        style: const TextStyle(color: Colors.grey, fontSize: 10),
+                      )
+                    ],
+                  ),
                 ),
                 Row(
                   children: [

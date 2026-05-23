@@ -1,19 +1,21 @@
 // lib/screens/project_list_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/project.dart';
 import '../services/api_client.dart';
-import 'dashboard_screen.dart';
+import '../services/providers.dart';
+import 'project_console_screen.dart';
 
-class ProjectListScreen extends StatefulWidget {
+class ProjectListScreen extends ConsumerStatefulWidget {
   const ProjectListScreen({super.key});
 
   @override
-  State<ProjectListScreen> createState() => _ProjectListScreenState();
+  ConsumerState<ProjectListScreen> createState() => _ProjectListScreenState();
 }
 
-class _ProjectListScreenState extends State<ProjectListScreen> {
+class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
   String _baseUrl = 'http://localhost:8000';
   late ApiClient _apiClient;
   List<ProjectSummary>? _projects;
@@ -73,26 +75,22 @@ class _ProjectListScreenState extends State<ProjectListScreen> {
     setState(() => _isNavigating = true);
 
     try {
-      // Download manifest
-      final manifest = await _apiClient.getManifest(project.id);
+      ref.read(controllerUrlProvider.notifier).state = _baseUrl;
+      ref.read(activeProjectProvider.notifier).state = project;
+      
+      // Navigate to Page 2 (Project Console Screen)
       if (!mounted) return;
-
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => DashboardScreen(
-            project: project,
-            manifest: manifest,
-            apiClient: _apiClient,
-            baseUrl: _baseUrl,
-          ),
+          builder: (context) => const ProjectConsoleScreen(),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to load project manifest: $e'),
+          content: Text('Failed to open project console: $e'),
           backgroundColor: const Color(0xFFF38BA8),
         ),
       );

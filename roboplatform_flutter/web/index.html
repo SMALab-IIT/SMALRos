@@ -32,16 +32,33 @@
   <title>roboplatform_flutter</title>
   <link rel="manifest" href="manifest.json">
   <script>
+    window.active3dIframes = [];
+    window.registerActiveIframe = function(iframe) {
+      if (!window.active3dIframes.includes(iframe)) {
+        window.active3dIframes.push(iframe);
+      }
+    };
+
     window.sendJointAnglesToIframe = function(joints, gripperStroke) {
-      const iframes = document.getElementsByTagName('iframe');
-      for (let i = 0; i < iframes.length; i++) {
-        const iframe = iframes[i];
+      window.active3dIframes = window.active3dIframes.filter(iframe => iframe.isConnected);
+      for (let i = 0; i < window.active3dIframes.length; i++) {
+        const iframe = window.active3dIframes[i];
         if (iframe && iframe.contentWindow) {
           iframe.contentWindow.postMessage({
             type: 'setJointAngles',
             joints: joints,
             gripperStroke: gripperStroke
           }, '*');
+        }
+      }
+    };
+
+    window.sendJsonMessageToIframe = function(msg) {
+      window.active3dIframes = window.active3dIframes.filter(iframe => iframe.isConnected);
+      for (let i = 0; i < window.active3dIframes.length; i++) {
+        const iframe = window.active3dIframes[i];
+        if (iframe && iframe.contentWindow) {
+          iframe.contentWindow.postMessage(msg, '*');
         }
       }
     };

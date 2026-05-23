@@ -57,6 +57,20 @@ class RuntimeService:
         # Update registry status
         registry.set_status(project_id, ProjectStatus.STARTING)
 
+        # Stop global bridge to avoid port conflict
+        try:
+            from app.services.simulation_service import simulation_service
+            await simulation_service.stop()
+        except Exception as e:
+            logger.warning(f"Failed to stop global simulation bridge: {e}")
+
+        # Reset telemetry state cache
+        try:
+            from app.routers.ws import reset_telemetry_state
+            reset_telemetry_state()
+        except Exception as e:
+            logger.warning(f"Failed to reset telemetry state: {e}")
+
         # Start
         status = await self._active_session.start(mode)
 
@@ -77,6 +91,21 @@ class RuntimeService:
 
         registry.set_status(project_id, ProjectStatus.STOPPING)
         status = await self._active_session.stop()
+
+        # Reset telemetry state cache
+        try:
+            from app.routers.ws import reset_telemetry_state
+            reset_telemetry_state()
+        except Exception as e:
+            logger.warning(f"Failed to reset telemetry state: {e}")
+
+        # Restart global bridge
+        try:
+            from app.services.simulation_service import simulation_service
+            await simulation_service.start()
+        except Exception as e:
+            logger.warning(f"Failed to start global simulation bridge: {e}")
+
         registry.set_status(project_id, ProjectStatus.IDLE)
 
         return status

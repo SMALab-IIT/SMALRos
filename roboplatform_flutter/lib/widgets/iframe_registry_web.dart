@@ -4,18 +4,18 @@
 import 'dart:ui_web' as ui_web;
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:html' as html;
+import 'dart:js' as js;
 
 bool _isIframeRegistered = false;
 String _currentIframeUrl = '';
+html.IFrameElement? _createdIframe;
 
 void registerIframe(String viewType, String url) {
   _currentIframeUrl = url;
 
-  // If the iframe is already in the DOM, update its src dynamically
-  final existing = html.document.getElementById('web-3d-iframe') as html.IFrameElement?;
-  if (existing != null) {
-    if (existing.src != url) {
-      existing.src = url;
+  if (_createdIframe != null) {
+    if (_createdIframe!.src != url) {
+      _createdIframe!.src = url;
     }
   }
 
@@ -31,8 +31,12 @@ void registerIframe(String viewType, String url) {
         ..style.height = '100%'
         ..style.pointerEvents = 'auto'
         ..id = 'web-3d-iframe';
+      
+      _createdIframe = iframe;
+      js.context.callMethod('registerActiveIframe', [iframe]);
       return iframe;
     },
   );
   _isIframeRegistered = true;
 }
+

@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from app.config import Settings
-from app.routers import projects, runtime, workflow, camera, models
+from app.routers import projects, runtime, workflow, camera, models, packages
 from app.routers import simulation as sim_router
 from app.routers.ws import router as ws_router
 from app.services.project_registry import registry
@@ -44,9 +44,16 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 logger.warning(f"Failed to register {project_id}: {e}")
 
+    # 3. Start Foxglove Bridge automatically
+    from app.services.simulation_service import simulation_service
+    try:
+        await simulation_service.start()
+    except Exception as e:
+        logger.warning(f"Failed to start simulation service on startup: {e}")
+
     yield
 
-    # 3. Cleanup active session processes on shutdown
+    # 4. Cleanup active session processes and simulation service on shutdown
     try:
         from app.services.runtime_service import runtime_service
         if runtime_service.active_session:
@@ -54,6 +61,11 @@ async def lifespan(app: FastAPI):
             await runtime_service.active_session.stop()
     except Exception as e:
         logger.warning(f"Failed to stop active session on shutdown: {e}")
+
+    try:
+        await simulation_service.stop()
+    except Exception as e:
+        logger.warning(f"Failed to stop simulation service on shutdown: {e}")
 
 
 
@@ -75,7 +87,7 @@ app.add_middleware(
 # Ensure data/models exists and serve it statically
 models_dir = Path(__file__).parent.parent / "data" / "models"
 models_dir.mkdir(parents=True, exist_ok=True)
-app.mount("/static/models", StaticFiles(directory=models_dir), name="static_models")
+app.mount("/static/models", StaticFiles(directory=models_dir, follow_symlink=True), name="static_models")
 
 # --- API routes (must be registered before static files) ---
 app.include_router(projects.router, prefix="/projects", tags=["projects"])
@@ -84,6 +96,7 @@ app.include_router(workflow.router, prefix="/workflow", tags=["workflow"])
 app.include_router(camera.router, prefix="/camera", tags=["camera"])
 app.include_router(sim_router.router, prefix="/simulation", tags=["simulation"])
 app.include_router(models.router, prefix="/models", tags=["models"])
+app.include_router(packages.router, prefix="/api/packages", tags=["packages"])
 app.include_router(ws_router)
 
 
