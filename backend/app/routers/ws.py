@@ -27,8 +27,8 @@ class LogBroadcaster:
     async def connect(self, ws: WebSocket):
         await ws.accept()
         self._clients.add(ws)
-        # Send buffered history on connect
-        for entry in self._buffer:
+        # Snapshot the buffer before iterating — broadcast() appends concurrently
+        for entry in list(self._buffer):
             await ws.send_json(entry)
 
     def disconnect(self, ws: WebSocket):
@@ -38,7 +38,8 @@ class LogBroadcaster:
         """Send a log entry to all connected clients."""
         self._buffer.append(entry)
         dead = set()
-        for ws in self._clients:
+        # Snapshot clients — disconnect() can mutate the set between awaits
+        for ws in list(self._clients):
             try:
                 await ws.send_json(entry)
             except Exception:

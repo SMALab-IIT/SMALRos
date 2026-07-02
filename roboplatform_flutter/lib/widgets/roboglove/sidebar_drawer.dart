@@ -50,6 +50,13 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
   Timer? _reconnectTimer;
   bool _isBridgeConnected = false;
 
+  // Reconnect backoff
+  int _reconnectAttempts = 0;
+  static const int _kBaseBackoffSec = 5;
+  static const int _kMaxBackoffSec = 30;
+  static const int _kStartingBackoffSec = 15;
+  static const int _kStartingMaxBackoffSec = 60;
+
   List<Map<String, String>> _activeTopics = [];
   String _topicSearchQuery = '';
 
@@ -80,6 +87,7 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
           if (!_isBridgeConnected) {
             setState(() {
               _isBridgeConnected = true;
+              _reconnectAttempts = 0; // reset on successful data
             });
           }
 
@@ -119,7 +127,8 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
           _handleDisconnect();
         },
         onDone: () {
-          _handleDisconnect();
+          final closeCode = _foxgloveChannel?.closeCode;
+          _handleDisconnect(bridgeStarting: closeCode == 4503);
         },
         cancelOnError: true,
       );
@@ -128,18 +137,27 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
     }
   }
 
-  void _handleDisconnect() {
+  void _handleDisconnect({bool bridgeStarting = false}) {
     setState(() {
       _isBridgeConnected = false;
       _activeTopics = [];
     });
-    _scheduleReconnect();
+    _scheduleReconnect(bridgeStarting: bridgeStarting);
   }
 
-  void _scheduleReconnect() {
+  void _scheduleReconnect({bool bridgeStarting = false}) {
     _reconnectTimer?.cancel();
     if (!mounted) return;
-    _reconnectTimer = Timer(const Duration(seconds: 5), () {
+    _reconnectAttempts++;
+    final int delaySec;
+    if (bridgeStarting) {
+      delaySec = (_kStartingBackoffSec * _reconnectAttempts)
+          .clamp(_kStartingBackoffSec, _kStartingMaxBackoffSec);
+    } else {
+      delaySec = (_kBaseBackoffSec * _reconnectAttempts)
+          .clamp(_kBaseBackoffSec, _kMaxBackoffSec);
+    }
+    _reconnectTimer = Timer(Duration(seconds: delaySec), () {
       if (mounted) {
         _connectToFoxgloveBridge();
       }

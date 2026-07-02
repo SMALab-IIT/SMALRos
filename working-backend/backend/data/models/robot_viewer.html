@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>JAKA Zu5 Robot Viewport</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #11111b; /* Matching dashboard theme */
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+        }
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #cdd6f4;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font-size: 14px;
+            font-weight: 500;
+            pointer-events: none;
+            transition: opacity 0.5s ease;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">Loading 3D Robot Model...</div>
+    <div id="canvas-container"></div>
+
+    <!-- Load Local JS Dependencies -->
+    <script src="/static/models/js/three.min.js"></script>
+    <script src="/static/models/js/GLTFLoader.js"></script>
+    <script src="/static/models/js/OBJLoader.js"></script>
+    <script src="/static/models/js/STLLoader.js"></script>
+    <script src="/static/models/js/OrbitControls.js"></script>
+    <script src="/static/models/js/urdf-loader.min.js"></script>
+
+    <script>
+        const container = document.getElementById('canvas-container');
+        const loadingEl = document.getElementById('loading');
+
+        // Scene setup
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x11111b);
+
+        // Camera setup (Z is up in ROS/URDF, so set camera up vector to Z=1)
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 10);
+        camera.up.set(0, 0, 1);
+        camera.position.set(1.2, 1.2, 0.8);
+
+        // Renderer setup
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // Controls
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 + 0.1; // Don't go too far below ground
+        controls.target.set(0, 0, 0.4);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+        scene.add(ambientLight);
+
+        // Warm Key Light
+        const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+        keyLight.position.set(2, 2, 3);
+        keyLight.castShadow = true;
+        keyLight.shadow.mapSize.width = 1024;
+        keyLight.shadow.mapSize.height = 1024;
+        keyLight.shadow.bias = -0.0001;
+        scene.add(keyLight);
+
+        // Cool Fill/Rim Light
+        const fillLight = new THREE.DirectionalLight(0x89b4fa, 1.2);
+        fillLight.position.set(-2, -2, 2);
+        scene.add(fillLight);
+
+        // Top Down Soft Light
+        const topLight = new THREE.DirectionalLight(0xffffff, 1.5);
+        topLight.position.set(0, 0, 4);
+        scene.add(topLight);
+
+        // Premium Grid (10m x 10m grid, major lines every 1m, minor every 10cm)
+        const gridHelper = new THREE.GridHelper(10, 100, 0x585b70, 0x313244);
+        gridHelper.rotation.x = Math.PI / 2; // Orient grid with Z as up
+        gridHelper.position.z = -0.001;      // Prevent z-fighting
+        scene.add(gridHelper);
+
+        const groundGeo = new THREE.PlaneGeometry(10, 10);
+        const groundMat = new THREE.ShadowMaterial({ opacity: 0.4 });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Kinematics Joints and Groups (populated dynamically)
+        let jointGroups = {};
+        const axesHelpers = [];
+        let axesEnabled = false; // Sync axes state locally
+        let trackingTargetName = "None"; // "None" | "gripper_base" etc.
+        let trackingMode = "look_at";     // "look_at" | "chase"
+        const prevTargetPos = new THREE.Vector3();
+        let robot = null;
+        let currentURDFString = "";
+
+        // Preset Transition Easing State
+        let animationTime = 0;
+        const animationDuration = 30; // 30 frames (0.5s)
+        let isAnimating = false;
+        const startCamPos = new THREE.Vector3();
+        const endCamPos = new THREE.Vector3();
+        const startCamTarget = new THREE.Vector3();
+        const endCamTarget = new THREE.Vector3();
+
+        // Raycasting selection state
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let highlightedMesh = null;
+        const originalEmissiveColor = new THREE.Color();
+        let originalEmissiveIntensity = 0;
+
+        // Send JSON event back to Flutter host
+        function sendEventToHost(msg) {
+            if (window.parent) {
+                window.parent.postMessage(msg, '*');
+            }
+            if (window.RoboPlatformChannel && typeof window.RoboPlatformChannel.postMessage === 'function') {
+                window.RoboPlatformChannel.postMessage(JSON.stringify(msg));
+            }
+        }
+
+        // Camera Preset Interpolator
+        function animateCameraTo(newPos, newTarget) {
+            startCamPos.copy(camera.position);
+            endCamPos.copy(newPos);
+            startCamTarget.copy(controls.target);
+            endCamTarget.copy(newTarget);
+            
+            animationTime = 0;
+            isAnimating = true;
+            controls.enabled = false;
+        }
+
+        // Interactive mesh selection raycasting
+        function onCanvasClick(event) {
+            if (!robot) return;
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const meshesToIntersect = [];
+            scene.traverse(child => {
+                if (child.isMesh && child !== ground) {
+                    meshesToIntersect.push(child);
+                }
+            });
+
+            const intersects = raycaster.intersectObjects(meshesToIntersect, true);
+
+            if (intersects.length > 0) {
+                const hit = intersects[0];
+                const clickedMesh = hit.object;
+                
+                // Find matching link or joint key by walking up parent hierarchy
+                let linkKey = "unknown";
+                let parentNode = clickedMesh;
+                while (parentNode && parentNode !== scene) {
+                    const foundKey = Object.keys(jointGroups).find(k => jointGroups[k] === parentNode);
+                    if (foundKey) {
+                        linkKey = foundKey;
+                        break;
+                    }
+                    parentNode = parentNode.parent;
+                }
+
+                highlightMesh(clickedMesh);
+
+                sendEventToHost({
+                    event: "INTERSECT_LINK",
+                    payload: {
+                        linkName: linkKey,
+                        point: { x: hit.point.x, y: hit.point.y, z: hit.point.z }
+                    }
+                });
+            } else {
+                clearHighlight();
+            }
+        }
+
+        function highlightMesh(mesh) {
+            clearHighlight();
+            highlightedMesh = mesh;
+            originalEmissiveColor.copy(mesh.material.emissive);
+            originalEmissiveIntensity = mesh.material.emissiveIntensity;
+            
+            // Catppuccin Lavender glowing override
+            mesh.material.emissive.setHex(0xb4befe); 
+            mesh.material.emissiveIntensity = 0.65;
+        }
+
+        function removeGlow(mesh) {
+            if (mesh && mesh.material) {
+                mesh.material.emissive.copy(originalEmissiveColor);
+                mesh.material.emissiveIntensity = originalEmissiveIntensity;
+            }
+        }
+
+        function clearHighlight() {
+            if (highlightedMesh) {
+                removeGlow(highlightedMesh);
+                highlightedMesh = null;
+            }
+        }
+
+        window.addEventListener('click', onCanvasClick);
+
+        // Sanitizes mesh path by replacing model:// and package:// protocols and removing double slashes
+        function sanitizeMeshPath(path) {
+            if (typeof path !== 'string') return path;
+            let sanitized = path.replace(/^(model|package):\/\//i, '/api/packages/');
+            sanitized = sanitized.replace(/([^:]\/)\/+/g, '$1');
+            return sanitized;
+        }
+
+        // Fuzzy matches a joint name from the jointsObject (robot.joints)
+        function findJointByFuzzyName(name, jointsObject) {
+            if (!name || !jointsObject) return null;
+            if (jointsObject[name]) return jointsObject[name];
+            
+            const standardize = (str) => str.trim().toLowerCase().replace(/[-_ ]/g, '');
+            const cleanName = standardize(name);
+            
+            for (const key of Object.keys(jointsObject)) {
+                if (standardize(key) === cleanName) {
+                    return jointsObject[key];
+                }
+            }
+            
+            const candidates = [];
+            for (const key of Object.keys(jointsObject)) {
+                const cleanKey = standardize(key);
+                if (cleanName.includes(cleanKey) || cleanKey.includes(cleanName)) {
+                    candidates.push({ key, cleanKey });
+                }
+            }
+            
+            if (candidates.length > 0) {
+                candidates.sort((a, b) => {
+                    const diffA = Math.abs(a.cleanKey.length - cleanName.length);
+                    const diffB = Math.abs(b.cleanKey.length - cleanName.length);
+                    return diffA - diffB;
+                });
+                return jointsObject[candidates[0].key];
+            }
+            
+            return null;
+        }
+
+        // Dynamic URDF Loader and Mesh Parser
+        function loadURDFModel(urdfXML) {
+            if (!urdfXML || urdfXML === currentURDFString) return;
+            currentURDFString = urdfXML;
+
+            // Remove existing model from scene
+            if (robot) {
+                scene.remove(robot);
+                robot = null;
+            }
+
+            loadingEl.style.opacity = '1';
+            loadingEl.innerText = "Parsing URDF & Loading Meshes...";
+            loadingEl.style.display = 'block';
+
+            const loader = new URDFLoader();
+            // Package Directory Map
+            loader.packages = new Proxy({}, {
+                get: (target, name) => {
+                    return typeof name === 'string' ? `/api/packages/${name}/` : target[name];
+                },
+                has: (target, name) => {
+                    return true;
+                }
+            });
+
+            function createMaterialForPath(path) {
+                // Custom visual themes (Catppuccin color codes) mapped dynamically by path name
+                let colorHex = 0xa6adc8; // default silver/light grey
+                if (path.includes("Link_0") || path.includes("base_link")) {
+                    colorHex = 0x313244; // dark base
+                } else if (path.includes("gripper") || path.includes("2fg7") || path.includes("jaw") || path.includes("gear") || path.includes("support")) {
+                    if (path.includes("left_finger") || path.includes("right_finger") || path.includes("left_gear") || path.includes("right_gear") || path.includes("jaw")) {
+                        colorHex = 0x585b70; // steel fingers/jaw
+                    } else if (path.includes("camera_mount")) {
+                        colorHex = 0xf38ba8; // pink camera mount
+                    } else {
+                        colorHex = 0x89b4fa; // blue base
+                    }
+                } else {
+                    // Alternating link silver/light-grey
+                    if (path.includes("Link_2") || path.includes("Link_4") || path.includes("Link_6") || path.includes("elbow") || path.includes("wrist")) {
+                        colorHex = 0xa6adc8;
+                    } else {
+                        colorHex = 0xcdd6f4;
+                    }
+                }
+                
+                return new THREE.MeshStandardMaterial({
+                    color: new THREE.Color(colorHex),
+                    metalness: 0.15,
+                    roughness: 0.45
+                });
+            }
+
+            // Custom GLTF, OBJ, and STL Loader hook supporting dynamic package directories
+            loader.loadMeshCb = (path, manager, onComplete) => {
+                path = sanitizeMeshPath(path);
+                if (/\.(gltf|glb)$/i.test(path)) {
+                    const gltfLoader = new THREE.GLTFLoader(manager);
+                    gltfLoader.load(path, 
+                        (gltf) => {
+                            gltf.scene.traverse((child) => {
+                                if (child.isMesh) {
+                                    child.castShadow = true;
+                                    child.receiveShadow = true;
+                                    child.material = createMaterialForPath(path);
+                                }
+                            });
+                            onComplete(gltf.scene);
+                        },
+                        undefined,
+                        (err) => onComplete(null, err)
+                    );
+                } else if (/\.obj$/i.test(path)) {
+                    const objLoader = new THREE.OBJLoader(manager);
+                    objLoader.load(path,
+                        (obj) => {
+                            obj.traverse((child) => {
+                                if (child.isMesh) {
+                                    child.castShadow = true;
+                                    child.receiveShadow = true;
+                                    child.material = createMaterialForPath(path);
+                                }
+                            });
+                            onComplete(obj);
+                        },
+                        undefined,
+                        (err) => onComplete(null, err)
+                    );
+                } else if (/\.stl$/i.test(path)) {
+                    const stlLoader = new THREE.STLLoader(manager);
+                    stlLoader.load(path,
+                        (geometry) => {
+                            const material = createMaterialForPath(path);
+                            const mesh = new THREE.Mesh(geometry, material);
+                            mesh.castShadow = true;
+                            mesh.receiveShadow = true;
+                            onComplete(mesh);
+                        },
+                        undefined,
+                        (err) => onComplete(null, err)
+                    );
+                } else {
+                    loader.defaultMeshLoader(path, manager, onComplete);
+                }
+            };
+
+            try {
+                robot = loader.parse(urdfXML);
+                scene.add(robot);
+
+                // Populate jointGroups list dynamically
+                jointGroups = {};
+                Object.keys(robot.links).forEach(key => {
+                    jointGroups[key] = robot.links[key];
+                });
+                Object.keys(robot.joints).forEach(key => {
+                    jointGroups[key] = robot.joints[key];
+                });
+
+                // Re-create Axes Helpers dynamically
+                axesHelpers.length = 0;
+                Object.keys(robot.joints).forEach(key => {
+                    const joint = robot.joints[key];
+                    if (joint) {
+                        const axes = new THREE.AxesHelper(0.18);
+                        axes.material.depthTest = false;
+                        axes.material.transparent = true;
+                        axes.material.opacity = 0.8;
+                        axes.renderOrder = 9999;
+                        joint.add(axes);
+                        axesHelpers.push(axes);
+                        axes.visible = axesEnabled; // preserve existing state toggle!
+                    }
+                });
+
+                // Hide loading overlay
+                loadingEl.style.opacity = '0';
+                setTimeout(() => {
+                    if (loadingEl.style.opacity === '0') {
+                        loadingEl.style.display = 'none';
+                    }
+                }, 500);
+
+                console.log("Dynamically loaded robot model successfully.");
+            } catch (err) {
+                console.error("Failed to load URDF:", err);
+                loadingEl.innerText = "Error loading 3D model: " + err.message;
+            }
+        }
+
+        // Unified setJointAngles call (using TF or fallback joint values)
+        window.setJointAngles = function(joints, gripperStroke = 0.0, tf = null, jointNames = null) {
+            if (!robot) return;
+
+            if (joints) {
+                if (jointNames && jointNames.length === joints.length) {
+                    // Align joint state updates using joint names mapping
+                    jointNames.forEach((name, idx) => {
+                        const joint = findJointByFuzzyName(name, robot.joints);
+                        if (joint && typeof joint.setJointValue === 'function') {
+                            const val = parseFloat(joints[idx]);
+                            if (!isNaN(val)) {
+                                joint.setJointValue(val);
+                            }
+                        }
+                    });
+                } else {
+                    // Fallback joint-space setting
+                    let idx = 0;
+                    Object.keys(robot.joints).forEach(key => {
+                        const joint = robot.joints[key];
+                        if (joint && joint.type === 'revolute' && idx < joints.length) {
+                            const val = parseFloat(joints[idx]);
+                            if (!isNaN(val)) {
+                                joint.setJointValue(val);
+                            }
+                            idx++;
+                        }
+                    });
+                }
+            } else if (tf && Object.keys(tf).length > 0) {
+                // Apply TF transforms dynamically
+                Object.keys(tf).forEach(childFrameId => {
+                    const tfEntry = tf[childFrameId];
+                    const childLink = robot.links[childFrameId];
+                    if (childLink && childLink.parent && childLink.parent instanceof URDFJoint) {
+                        const joint = childLink.parent;
+                        
+                        const tx = parseFloat(tfEntry.translation.x);
+                        const ty = parseFloat(tfEntry.translation.y);
+                        const tz = parseFloat(tfEntry.translation.z);
+                        const rx = parseFloat(tfEntry.rotation.x);
+                        const ry = parseFloat(tfEntry.rotation.y);
+                        const rz = parseFloat(tfEntry.rotation.z);
+                        const rw = parseFloat(tfEntry.rotation.w);
+
+                        if (!isNaN(tx) && !isNaN(ty) && !isNaN(tz) &&
+                            !isNaN(rx) && !isNaN(ry) && !isNaN(rz) && !isNaN(rw)) {
+                            joint.position.set(tx, ty, tz);
+                            joint.quaternion.set(rx, ry, rz, rw);
+                        }
+                    }
+                });
+            }
+
+            // Sync matrix worlds
+            scene.updateMatrixWorld(true);
+
+            // Compute world position of tool center point (gripper base link or wrist link)
+            const tcpLink = robot.links["gripper_base"] || robot.links["link_6"] || robot.links["tool0"];
+            if (tcpLink) {
+                const tcpPos = new THREE.Vector3();
+                const tcpQuat = new THREE.Quaternion();
+                tcpLink.getWorldPosition(tcpPos);
+                tcpLink.getWorldQuaternion(tcpQuat);
+
+                sendEventToHost({
+                    event: "TCP_COORDINATES",
+                    payload: {
+                        position: { x: tcpPos.x, y: tcpPos.y, z: tcpPos.z },
+                        orientation: { x: tcpQuat.x, y: tcpQuat.y, z: tcpQuat.z, w: tcpQuat.w }
+                    }
+                });
+            }
+        };
+
+        // PostMessage listener supporting dynamic payloads
+        window.addEventListener('message', (event) => {
+            const data = event.data;
+            if (!data) return;
+
+            // Raw telemetry post backwards-compatibility
+            if (data.type === 'setJointAngles') {
+                if (data.robotDescription) {
+                    loadURDFModel(data.robotDescription);
+                }
+                window.setJointAngles(data.joints, data.gripperStroke || 0.0, data.tf, data.jointNames);
+                return;
+            }
+
+            if (!data.event) return;
+
+            switch (data.event) {
+                case 'SET_JOINT_STATES':
+                    if (data.payload.robotDescription) {
+                        loadURDFModel(data.payload.robotDescription);
+                    }
+                    window.setJointAngles(data.payload.joints, data.payload.gripperStroke || 0.0, data.payload.tf, data.payload.jointNames);
+                    break;
+                    
+                case 'TOGGLE_AXES':
+                    axesEnabled = !!data.payload.enabled;
+                    axesHelpers.forEach(axes => {
+                        axes.visible = axesEnabled;
+                    });
+                    break;
+                    
+                case 'TOGGLE_GRID':
+                    const gridEnabled = !!data.payload.enabled;
+                    if (gridHelper) gridHelper.visible = gridEnabled;
+                    if (ground) ground.visible = gridEnabled;
+                    break;
+                    
+                case 'SET_TRACKING_LOCK':
+                    trackingTargetName = data.payload.enabled ? data.payload.targetLink : "None";
+                    trackingMode = data.payload.mode || "look_at";
+                    if (trackingTargetName !== "None" && jointGroups[trackingTargetName]) {
+                        jointGroups[trackingTargetName].getWorldPosition(prevTargetPos);
+                    }
+                    break;
+                    
+                case 'APPLY_VIEW_PRESET':
+                    const preset = data.payload.preset;
+                    let targetPos = new THREE.Vector3(0, 0, 0.4);
+                    let camPos = new THREE.Vector3();
+                    
+                    if (preset === 'perspective') {
+                        camPos.set(1.2, 1.2, 0.8);
+                    } else if (preset === 'top') {
+                        // Offset by Y: 0.002 to bypass gimbal lock on OrbitControls
+                        camPos.set(0.002, 0, 1.8);
+                    } else if (preset === 'front') {
+                        camPos.set(1.8, 0, 0.4);
+                    } else if (preset === 'side') {
+                        camPos.set(0, 1.8, 0.4);
+                    }
+                    
+                    animateCameraTo(camPos, targetPos);
+                    break;
+            }
+        });
+
+        // Set initial tracking target position
+        prevTargetPos.set(0, 0, 0.4);
+
+        // Animation Loop
+        const animate = function () {
+            requestAnimationFrame(animate);
+
+            // Handle Camera View Preset Interpolation
+            if (isAnimating) {
+                animationTime++;
+                const t = animationTime / animationDuration;
+                // Eased Cubic Out curve
+                const ease = 1 - Math.pow(1 - t, 3);
+                
+                camera.position.lerpVectors(startCamPos, endCamPos, ease);
+                controls.target.lerpVectors(startCamTarget, endCamTarget, ease);
+                
+                if (animationTime >= animationDuration) {
+                    camera.position.copy(endCamPos);
+                    controls.target.copy(endCamTarget);
+                    isAnimating = false;
+                    controls.enabled = true;
+                }
+            }
+
+            // Handle Camera Link Tracking
+            if (trackingTargetName !== "None" && !isAnimating) {
+                const targetGroup = jointGroups[trackingTargetName];
+                if (targetGroup) {
+                    targetGroup.updateMatrixWorld(true);
+                    const worldPos = new THREE.Vector3();
+                    targetGroup.getWorldPosition(worldPos);
+
+                    if (trackingMode === "chase") {
+                        // Offset camera by target's movement delta to preserve perspective
+                        const delta = new THREE.Vector3().subVectors(worldPos, prevTargetPos);
+                        camera.position.add(delta);
+                    }
+
+                    // Smoothly damp controls look-at target to link position
+                    controls.target.lerp(worldPos, 0.08);
+                    prevTargetPos.copy(worldPos);
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        };
+        animate();
+
+        // Responsive Resizing
+        window.addEventListener('resize', onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>

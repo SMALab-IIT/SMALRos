@@ -1,5 +1,6 @@
 // lib/screens/teach_pendant_screen.dart
 
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,8 @@ class TeachPendantScreen extends ConsumerStatefulWidget {
 class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with TickerProviderStateMixin {
   bool _booted = false;
   bool _isBusy = false;
+  bool _bottomNavVisible = true;
+  Timer? _hideNavTimer;
   late AnimationController _entryController;
   late Animation<double> _dockGlideAnimation;
   late Animation<double> _topBarFadeAnimation;
@@ -46,8 +49,16 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
     );
   }
 
+  void _startHideNavTimer() {
+    _hideNavTimer?.cancel();
+    _hideNavTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _bottomNavVisible = false);
+    });
+  }
+
   @override
   void dispose() {
+    _hideNavTimer?.cancel();
     _entryController.dispose();
     super.dispose();
   }
@@ -66,6 +77,17 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
     }
 
     final activeTab = ref.watch(pendantTabProvider);
+
+    // Auto-hide bottom nav after 5 seconds on manual operation tab
+    ref.listen(pendantTabProvider, (previous, next) {
+      _hideNavTimer?.cancel();
+      if (next == PendantTab.manual) {
+        _startHideNavTimer();
+      } else if (!_bottomNavVisible) {
+        setState(() => _bottomNavVisible = true);
+      }
+    });
+
     final activeProject = ref.watch(activeProjectProvider);
     final isRealMode = ref.watch(isRealModeProvider);
     final isHalted = ref.watch(isEmergencyHaltedProvider);
@@ -123,9 +145,18 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
                 bottom: _dockGlideAnimation.value,
                 left: 0.0,
                 right: 0.0,
-                child: Opacity(
-                  opacity: _entryController.value,
-                  child: child!,
+                child: AnimatedSlide(
+                  duration: const Duration(milliseconds: 400),
+                  curve: Curves.easeInOutCubic,
+                  offset: _bottomNavVisible ? Offset.zero : const Offset(0, 1.5),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 400),
+                    opacity: _bottomNavVisible ? 1.0 : 0.0,
+                    child: Opacity(
+                      opacity: _entryController.value,
+                      child: child!,
+                    ),
+                  ),
                 ),
               );
             },
@@ -135,6 +166,19 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
           // 4. GLOBAL EMERGENCY STOP OVERLAY
           if (isHalted && activeProject != null)
             _buildEmergencyHaltOverlay(activeProject),
+
+          // 5. Double-tap to re-show hidden bottom nav on manual tab
+          if (activeTab == PendantTab.manual && !_bottomNavVisible)
+            Positioned.fill(
+              child: GestureDetector(
+                onDoubleTap: () {
+                  setState(() => _bottomNavVisible = true);
+                  _startHideNavTimer();
+                },
+                behavior: HitTestBehavior.translucent,
+                child: const SizedBox.expand(),
+              ),
+            ),
         ],
       ),
     );

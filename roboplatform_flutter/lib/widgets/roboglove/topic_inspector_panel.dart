@@ -28,6 +28,14 @@ class _TopicInspectorPanelState extends ConsumerState<TopicInspectorPanel> {
 
   bool _isConnected = false;
   String? _errorMessage;
+
+  // Reconnect backoff state
+  int _reconnectAttempts = 0;
+  static const int _kBaseBackoffSec = 4;
+  static const int _kMaxBackoffSec = 30;
+  // 4503 is our custom "bridge starting" close code — back off longer
+  static const int _kStartingBackoffSec = 15;
+  static const int _kStartingMaxBackoffSec = 60;
   
   // Advertised channels/topics from Foxglove Bridge
   List<Map<String, dynamic>> _channels = [];
@@ -64,6 +72,7 @@ class _TopicInspectorPanelState extends ConsumerState<TopicInspectorPanel> {
             setState(() {
               _isConnected = true;
               _errorMessage = null;
+              _reconnectAttempts = 0; // reset on successful connection
             });
           }
 
@@ -82,7 +91,7 @@ class _TopicInspectorPanelState extends ConsumerState<TopicInspectorPanel> {
             } else if (data is TypedData) {
               bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
             }
-            
+
             if (bytes != null) {
               _handleBinaryMessage(bytes);
             }
@@ -96,10 +105,12 @@ class _TopicInspectorPanelState extends ConsumerState<TopicInspectorPanel> {
           _scheduleReconnect();
         },
         onDone: () {
+          // Check the WebSocket close code to decide backoff duration
+          final closeCode = _wsChannel?.closeCode;
           setState(() {
             _isConnected = false;
           });
-          _scheduleReconnect();
+          _scheduleReconnect(bridgeStarting: closeCode == 4503);
         },
         cancelOnError: true,
       );
@@ -112,10 +123,21 @@ class _TopicInspectorPanelState extends ConsumerState<TopicInspectorPanel> {
     }
   }
 
-  void _scheduleReconnect() {
+  void _scheduleReconnect({bool bridgeStarting = false}) {
     _reconnectTimer?.cancel();
     if (!mounted) return;
-    _reconnectTimer = Timer(const Duration(seconds: 4), () {
+    _reconnectAttempts++;
+    final int delaySec;
+    if (bridgeStarting) {
+      // Exponential backoff starting at 15 s, capped at 60 s
+      delaySec = (_kStartingBackoffSec * _reconnectAttempts)
+          .clamp(_kStartingBackoffSec, _kStartingMaxBackoffSec);
+    } else {
+      // Normal exponential backoff starting at 4 s, capped at 30 s
+      delaySec = (_kBaseBackoffSec * _reconnectAttempts)
+          .clamp(_kBaseBackoffSec, _kMaxBackoffSec);
+    }
+    _reconnectTimer = Timer(Duration(seconds: delaySec), () {
       if (mounted) {
         _connect();
       }

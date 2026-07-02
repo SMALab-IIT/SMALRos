@@ -81,6 +81,22 @@ class RuntimeService:
                 registry.set_last_run(project_id, self._active_session.started_at)
         elif status.state == RuntimeState.ERROR:
             registry.set_status(project_id, ProjectStatus.ERROR)
+            # Process(es) crashed during launch — session already cleaned up its processes.
+            # Restart the global Foxglove bridge so clients aren't left with a permanently
+            # unavailable proxy (bridge was stopped above before the session started).
+            try:
+                from app.services.simulation_service import simulation_service
+                await simulation_service.start()
+            except Exception as e:
+                logger.warning(f"Failed to restart global simulation bridge after launch error: {e}")
+        elif status.state == RuntimeState.IDLE:
+            # Session stopped itself during launch (e.g. immediate process exit).
+            # Restart bridge in this case too.
+            try:
+                from app.services.simulation_service import simulation_service
+                await simulation_service.start()
+            except Exception as e:
+                logger.warning(f"Failed to restart global simulation bridge after idle return: {e}")
 
         return status
 

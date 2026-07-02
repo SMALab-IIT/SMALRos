@@ -40,6 +40,13 @@ class _CameraPanelState extends ConsumerState<CameraPanel> {
   List<String> _cameraTopics = [];
   String? _selectedTopic;
 
+  // Foxglove reconnect backoff
+  int _foxgloveReconnectAttempts = 0;
+  static const int _kFoxBaseBackoffSec = 5;
+  static const int _kFoxMaxBackoffSec = 30;
+  static const int _kFoxStartingBackoffSec = 15;
+  static const int _kFoxStartingMaxBackoffSec = 60;
+
   @override
   void initState() {
     super.initState();
@@ -62,6 +69,9 @@ class _CameraPanelState extends ConsumerState<CameraPanel> {
       _foxgloveChannel = WebSocketChannel.connect(Uri.parse(foxgloveUrl));
       _foxgloveSubscription = _foxgloveChannel!.stream.listen(
         (data) {
+          // Reset backoff on successful data
+          _foxgloveReconnectAttempts = 0;
+
           Map<String, dynamic>? msg;
           if (data is Map) {
             msg = Map<String, dynamic>.from(data);
@@ -114,7 +124,8 @@ class _CameraPanelState extends ConsumerState<CameraPanel> {
           _scheduleFoxgloveReconnect();
         },
         onDone: () {
-          _scheduleFoxgloveReconnect();
+          final closeCode = _foxgloveChannel?.closeCode;
+          _scheduleFoxgloveReconnect(bridgeStarting: closeCode == 4503);
         },
         cancelOnError: true,
       );
@@ -123,10 +134,19 @@ class _CameraPanelState extends ConsumerState<CameraPanel> {
     }
   }
 
-  void _scheduleFoxgloveReconnect() {
+  void _scheduleFoxgloveReconnect({bool bridgeStarting = false}) {
     _foxgloveReconnectTimer?.cancel();
     if (!mounted) return;
-    _foxgloveReconnectTimer = Timer(const Duration(seconds: 5), () {
+    _foxgloveReconnectAttempts++;
+    final int delaySec;
+    if (bridgeStarting) {
+      delaySec = (_kFoxStartingBackoffSec * _foxgloveReconnectAttempts)
+          .clamp(_kFoxStartingBackoffSec, _kFoxStartingMaxBackoffSec);
+    } else {
+      delaySec = (_kFoxBaseBackoffSec * _foxgloveReconnectAttempts)
+          .clamp(_kFoxBaseBackoffSec, _kFoxMaxBackoffSec);
+    }
+    _foxgloveReconnectTimer = Timer(Duration(seconds: delaySec), () {
       if (mounted) _connectFoxglove();
     });
   }

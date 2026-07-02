@@ -9,7 +9,7 @@ project:
   icon: "assets/project_icon.png"
 
 workspace:
-  ros2_path: "~/Videos/Julie-inspection-main"
+  ros2_path: "~/Videos/Julie-inspectionfinal"
   ros2_distro: "humble"
 
 runtime:
@@ -50,7 +50,7 @@ launch_sequence:
       command: "ros2 launch jaka_visual_inspection real_robot_zed.launch.py"
       readiness_signal: null
     - role: camera_viewer
-      command: "ros2 run jaka_visual_inspection safety_camera_viewer"
+      command: "ros2 run safety_system safety_node.py"
       readiness_signal: null
 
 topics:

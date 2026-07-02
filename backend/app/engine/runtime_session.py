@@ -103,15 +103,16 @@ class RuntimeSession:
             if not is_foxglove:
                 steps.append(step)
 
-        # Automatically inject Foxglove Bridge for BOTH simulation and real modes
-        if settings.bridge_enabled:
+        # Automatically inject Foxglove Bridge for SIMULATION mode only.
+        # In real mode the global SimulationService already owns port 8765 and
+        # is restarted around the project lifecycle — a second bridge would collide.
+        if settings.bridge_enabled and mode == RuntimeMode.SIMULATION:
             from app.models.project import LaunchStep
-            use_sim_time_str = "true" if mode == RuntimeMode.SIMULATION else "false"
             steps.append(
                 LaunchStep(
                     role="foxglove_bridge",
                     file="foxglove_bridge/foxglove_bridge_launch.xml",
-                    args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=50000000 use_sim_time:={use_sim_time_str}",
+                    args=f"port:={settings.gazebo_port} address:=0.0.0.0 min_qos_depth:=1 max_qos_depth:=25 include_hidden:=true send_buffer_limit:=50000000 use_sim_time:=true",
                     readiness_signal="Server listening on port"
                 )
             )
@@ -145,8 +146,10 @@ class RuntimeSession:
                         self.error_message = f"Launch failed at step '{step.role}': readiness signal not detected"
                         return self.get_status()
 
-                # Verify process is still alive (guard against false readiness from stale node output)
-                if managed.process and managed.process.returncode is not None:
+                # Verify process is still alive — but only for steps with a real readiness
+                # signal. Fire-and-continue steps (readiness_signal=None) are allowed to exit
+                # with code 0; that is their expected lifecycle (e.g. short-lived setup nodes).
+                if step.readiness_signal and managed.process and managed.process.returncode is not None:
                     await self.stop()
                     self.state = RuntimeState.ERROR
                     self.error_message = f"Process '{step.role}' exited immediately after readiness signal (exit {managed.process.returncode}). Stale ROS2 nodes may be interfering."

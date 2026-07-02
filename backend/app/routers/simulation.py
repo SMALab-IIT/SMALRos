@@ -6,6 +6,11 @@ the Foxglove Bridge WebSocket managed automatically by SimulationService.
 
 The Foxglove Bridge is proxied through FastAPI at /ws/foxglove so that
 everything flows through a single port — required for HTTPS dev tunnels.
+
+Close codes used by the proxy:
+  4503 — Bridge is starting up (was stopped for a project run). Clients should
+          back off for at least 15 s before retrying.
+  1011 — Unexpected bridge-side error / bridge not started yet.
 """
 
 import asyncio
@@ -99,9 +104,20 @@ async def foxglove_ws_proxy(websocket: WebSocket):
             await asyncio.gather(browser_to_bridge(), bridge_to_browser(), return_exceptions=True)
 
     except (websockets.exceptions.WebSocketException, OSError) as e:
-        logger.warning(f"[foxglove_proxy] Bridge not reachable: {e}")
+        # Determine whether the bridge is intentionally starting up so the client
+        # can apply a longer backoff instead of hammering the proxy every 5 s.
+        from app.services.simulation_service import simulation_service as _sim_svc
+        _status = _sim_svc.bridge_status  # 'stopped' | 'starting' | 'running' | 'error'
+        if _status in ("starting", "stopped"):
+            # 4503 = custom "bridge starting soon, please back off" signal
+            close_code = 4503
+            close_reason = f"Bridge {_status} — retry in 15 s"
+        else:
+            close_code = 1011
+            close_reason = "Bridge unavailable"
+        logger.warning(f"[foxglove_proxy] Bridge not reachable ({_status}): {e}")
         try:
-            await websocket.close(code=1011, reason="Bridge unavailable")
+            await websocket.close(code=close_code, reason=close_reason)
         except Exception:
             pass
     except WebSocketDisconnect:

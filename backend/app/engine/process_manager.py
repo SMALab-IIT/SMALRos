@@ -171,8 +171,13 @@ class ProcessManager:
             logger.info(f"[{role}] No readiness signal — continuing after {_GRACE_SEC}s grace period")
             await asyncio.sleep(_GRACE_SEC)
             if proc.returncode is not None:
-                managed.state = "crashed"
-                logger.error(f"[{role}] Process exited immediately (exit {proc.returncode})")
+                if proc.returncode == 0:
+                    # Process completed its job successfully (short-lived node)
+                    managed.state = "ready"
+                    logger.info(f"[{role}] Exited cleanly (exit 0) — treating as ready")
+                else:
+                    managed.state = "crashed"
+                    logger.error(f"[{role}] Process exited immediately (exit {proc.returncode})")
             else:
                 managed.state = "ready"
                 logger.info(f"[{role}] Ready (fire-and-continue)")

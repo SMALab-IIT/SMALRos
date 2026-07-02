@@ -260,6 +260,39 @@ class _ManualOperationScreenState extends ConsumerState<ManualOperationScreen> {
             bottom: 74, // Sit right above bottom dock
             child: _buildManualCenterBottomOverlays(),
           ),
+
+          // 6. Speed percentage badge
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 46,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2EA85C).withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '${_jogSpeed.toStringAsFixed(3)}%',
+                  style: const TextStyle(
+                    color: Color(0xFF2EA85C),
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 7. Moving speed slider
+          Positioned(
+            left: 200,
+            right: 200,
+            bottom: 6,
+            child: _buildMovingSpeedOverlay(),
+          ),
         ],
       ),
     );
@@ -753,6 +786,44 @@ class _ManualOperationScreenState extends ConsumerState<ManualOperationScreen> {
         Text(
           unit,
           style: const TextStyle(color: Color(0xFF707075), fontSize: 8),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMovingSpeedOverlay() {
+    return Row(
+      children: [
+        const Text(
+          'Moving speed',
+          style: TextStyle(
+            color: Color(0xFF555555),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4.0,
+              activeTrackColor: const Color(0xFFD92B2B),
+              inactiveTrackColor: const Color(0xFF9E9EA6),
+              thumbColor: const Color(0xFFD92B2B),
+              overlayColor: const Color(0xFFD92B2B).withOpacity(0.12),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+            ),
+            child: Slider(
+              value: _jogSpeed,
+              min: 1.0,
+              max: 100.0,
+              onChanged: (val) {
+                setState(() {
+                  _jogSpeed = val;
+                });
+              },
+            ),
+          ),
         ),
       ],
     );

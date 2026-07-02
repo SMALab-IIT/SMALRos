@@ -75,6 +75,9 @@ class SimulationService:
 
     async def stop(self) -> None:
         """Stop the bridge. Called from main.py lifespan on backend shutdown."""
+        if not self._active and self._proc is None:
+            logger.debug("[SimulationService] stop() called but bridge is already inactive — skipping")
+            return
         self._active = False
         if self._monitor_task and not self._monitor_task.done():
             self._monitor_task.cancel()
