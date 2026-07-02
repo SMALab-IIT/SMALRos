@@ -4,10 +4,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../../services/providers.dart';
 
-class TopicInspectorPanel extends StatefulWidget {
+class TopicInspectorPanel extends ConsumerStatefulWidget {
   final String foxgloveWsUrl;
 
   const TopicInspectorPanel({
@@ -16,10 +18,10 @@ class TopicInspectorPanel extends StatefulWidget {
   });
 
   @override
-  State<TopicInspectorPanel> createState() => _TopicInspectorPanelState();
+  ConsumerState<TopicInspectorPanel> createState() => _TopicInspectorPanelState();
 }
 
-class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
+class _TopicInspectorPanelState extends ConsumerState<TopicInspectorPanel> {
   WebSocketChannel? _wsChannel;
   StreamSubscription? _wsSubscription;
   Timer? _reconnectTimer;
@@ -247,6 +249,16 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final headerBg = isDarkMode ? const Color(0xFF11111B) : const Color(0xFFECECEF);
+    final borderCol = isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6);
+    final dropdownBg = isDarkMode ? const Color(0xFF181825) : const Color(0xFFFFFFFF);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final subtextColor = isDarkMode ? Colors.grey : const Color(0xFF555555);
+    final indicatorCol = isDarkMode ? const Color(0xFFFAB387) : const Color(0xFFE28413);
+    final blueCol = isDarkMode ? const Color(0xFF89B4FA) : const Color(0xFF1F6FEB);
+    final activeGreen = isDarkMode ? const Color(0xFFA6E3A1) : const Color(0xFF2EA85C);
+
     if (!_isConnected) {
       return Center(
         child: Padding(
@@ -254,11 +266,11 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const CircularProgressIndicator(color: Color(0xFF89B4FA)),
+              CircularProgressIndicator(color: blueCol),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 'Connecting to Foxglove Bridge...',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                style: TextStyle(color: textCol, fontWeight: FontWeight.bold, fontSize: 13),
               ),
               if (_errorMessage != null) ...[
                 const SizedBox(height: 8),
@@ -279,9 +291,9 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
         // Topic selection dropdown
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-          decoration: const BoxDecoration(
-            color: Color(0xFF11111B),
-            border: Border(bottom: BorderSide(color: Color(0xFF313244))),
+          decoration: BoxDecoration(
+            color: headerBg,
+            border: Border(bottom: BorderSide(color: borderCol)),
           ),
           child: Row(
             children: [
@@ -291,10 +303,10 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
                     value: _selectedTopic,
-                    dropdownColor: const Color(0xFF181825),
+                    dropdownColor: dropdownBg,
                     isExpanded: true,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                    hint: const Text('Select a ROS2 topic to inspect...', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                    style: TextStyle(color: textCol, fontSize: 12, fontWeight: FontWeight.bold),
+                    hint: Text('Select a ROS2 topic to inspect...', style: TextStyle(color: subtextColor, fontSize: 12)),
                     onChanged: (val) {
                       if (val != null) {
                         _selectTopic(val);
@@ -305,7 +317,7 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
                       final String type = c['schemaName'] ?? '';
                       return DropdownMenuItem(
                         value: topic,
-                        child: Text('$topic ($type)'),
+                        child: Text('$topic ($type)', style: TextStyle(color: textCol, fontSize: 12)),
                       );
                     }).toList(),
                   ),
@@ -318,28 +330,28 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
         if (_selectedTopic != null)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0),
-            color: const Color(0xFF181825),
+            color: dropdownBg,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   'Received: $_messageCount msgs',
-                  style: const TextStyle(color: Colors.grey, fontSize: 10),
+                  style: TextStyle(color: subtextColor, fontSize: 10),
                 ),
                 Row(
                   children: [
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFA6E3A1),
+                      decoration: BoxDecoration(
+                        color: activeGreen,
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 6),
                     Text(
                       'Rate: ${_msgRateHz.toStringAsFixed(1)} Hz',
-                      style: const TextStyle(color: Color(0xFFA6E3A1), fontSize: 10, fontWeight: FontWeight.bold),
+                      style: TextStyle(color: activeGreen, fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ],
                 ),
@@ -349,24 +361,24 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
         // Message payload inspector
         Expanded(
           child: Container(
-            color: const Color(0xFF11111B),
+            color: isDarkMode ? const Color(0xFF11111B) : const Color(0xFFFFFFFF),
             width: double.infinity,
             child: _selectedTopic == null
-                ? const Center(
-                    child: Text('Select an active topic above to begin streaming', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                ? Center(
+                    child: Text('Select an active topic above to begin streaming', style: TextStyle(color: subtextColor, fontSize: 12)),
                   )
                 : (_latestPayload == null
-                    ? const Center(
+                    ? Center(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFFAB387)),
+                              child: CircularProgressIndicator(strokeWidth: 2, color: indicatorCol),
                             ),
-                            SizedBox(height: 12),
-                            Text('Waiting for messages...', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                            const SizedBox(height: 12),
+                            Text('Waiting for messages...', style: TextStyle(color: subtextColor, fontSize: 12)),
                           ],
                         ),
                       )
@@ -384,7 +396,7 @@ class _TopicInspectorPanelState extends State<TopicInspectorPanel> {
   }
 }
 
-class JsonTreeView extends StatefulWidget {
+class JsonTreeView extends ConsumerStatefulWidget {
   final dynamic value;
   final String? keyLabel;
   final bool isRoot;
@@ -397,10 +409,10 @@ class JsonTreeView extends StatefulWidget {
   });
 
   @override
-  State<JsonTreeView> createState() => _JsonTreeViewState();
+  ConsumerState<JsonTreeView> createState() => _JsonTreeViewState();
 }
 
-class _JsonTreeViewState extends State<JsonTreeView> {
+class _JsonTreeViewState extends ConsumerState<JsonTreeView> {
   bool _isExpanded = false;
 
   @override
@@ -415,6 +427,9 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   @override
   Widget build(BuildContext context) {
     final dynamic val = widget.value;
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final blueCol = isDarkMode ? const Color(0xFF89B4FA) : const Color(0xFF1F6FEB);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
 
     if (val is Map) {
       final keys = val.keys.toList();
@@ -439,7 +454,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
                 if (widget.keyLabel != null) ...[
                   Text(
                     '${widget.keyLabel}: ',
-                    style: const TextStyle(color: Color(0xFF89B4FA), fontWeight: FontWeight.bold, fontSize: 12),
+                    style: TextStyle(color: blueCol, fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ],
                 Text(
@@ -486,7 +501,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
                 if (widget.keyLabel != null) ...[
                   Text(
                     '${widget.keyLabel}: ',
-                    style: const TextStyle(color: Color(0xFF89B4FA), fontWeight: FontWeight.bold, fontSize: 12),
+                    style: TextStyle(color: blueCol, fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ],
                 Text(
@@ -522,11 +537,11 @@ class _JsonTreeViewState extends State<JsonTreeView> {
             if (widget.keyLabel != null) ...[
               Text(
                 '${widget.keyLabel}: ',
-                style: const TextStyle(color: Color(0xFFCDD6F4), fontSize: 12),
+                style: TextStyle(color: textCol, fontSize: 12),
               ),
             ],
             Expanded(
-              child: _buildPrimitiveValue(val),
+              child: _buildPrimitiveValue(val, isDarkMode),
             ),
           ],
         ),
@@ -534,12 +549,12 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     }
   }
 
-  Widget _buildPrimitiveValue(dynamic val) {
-    Color valColor = const Color(0xFFA6E3A1); // Default string green
+  Widget _buildPrimitiveValue(dynamic val, bool isDarkMode) {
+    Color valColor = isDarkMode ? const Color(0xFFA6E3A1) : const Color(0xFF2EA85C); // Default string green
     String textVal = val.toString();
 
     if (val is num) {
-      valColor = const Color(0xFFFAB387); // Numbers in peach
+      valColor = isDarkMode ? const Color(0xFFFAB387) : const Color(0xFFE28413); // Numbers in orange
       
       // Premium snap-formatting for system telemetry & diagnostics
       final key = widget.keyLabel?.toLowerCase() ?? '';
@@ -562,7 +577,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
         textVal = val.toStringAsFixed(4);
       }
     } else if (val is bool) {
-      valColor = const Color(0xFFCBA6F7); // Booleans in purple
+      valColor = isDarkMode ? const Color(0xFFCBA6F7) : const Color(0xFF7C3AED); // Booleans in purple
     } else if (val == null) {
       valColor = Colors.grey;
       textVal = 'null';

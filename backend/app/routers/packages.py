@@ -22,7 +22,9 @@ DATA_DIR = Path(__file__).parent.parent.parent / "data" / "models"
 # Static mapping for fallbacks
 STATIC_FALLBACKS = {
     "jaka_zu5_description": DATA_DIR / "robot" / "jaka_zu5",
-    "onrobot_description": DATA_DIR / "gripper" / "onrobot_2fg7"
+    "onrobot_description": DATA_DIR / "gripper" / "onrobot_2fg7",
+    "jaka_description": DATA_DIR / "Julie",
+    "my_robot_description": DATA_DIR / "Jarvis"
 }
 
 def resolve_package_dir(workspace_path_str: str, package_name: str) -> Optional[Path]:
@@ -71,6 +73,9 @@ def resolve_package_dir(workspace_path_str: str, package_name: str) -> Optional[
 @router.get("/{package_name}/{file_path:path}")
 async def get_package_file(package_name: str, file_path: str):
     """Serve files from ROS 2 workspaces or fallback models directories."""
+    logger.info(f"[DEBUG] get_package_file: package_name={package_name}, file_path={file_path}")
+    logger.info(f"[DEBUG] DATA_DIR={DATA_DIR}")
+    logger.info(f"[DEBUG] STATIC_FALLBACKS={STATIC_FALLBACKS}")
     # 1. Search under active workspace
     active_session = runtime_service.active_session
     if active_session and active_session.manifest and active_session.manifest.workspace:

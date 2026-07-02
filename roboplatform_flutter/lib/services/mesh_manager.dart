@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 class MeshManager {
   final Dio _dio;
 
-  MeshManager({String baseUrl = 'http://localhost:8000'})
+  MeshManager({String baseUrl = 'http://10.26.83.57:8000'})
       : _dio = Dio(BaseOptions(baseUrl: baseUrl));
 
   /// Download a mesh from the backend static models folder and cache it in the app's document directory.

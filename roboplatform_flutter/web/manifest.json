@@ -1,6 +1,6 @@
 {
-    "name": "roboplatform_flutter",
-    "short_name": "roboplatform_flutter",
+    "name": "SMAL ROS",
+    "short_name": "SMAL ROS",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

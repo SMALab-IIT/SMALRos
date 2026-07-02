@@ -9,7 +9,7 @@
             margin: 0;
             padding: 0;
             overflow: hidden;
-            background-color: #11111b; /* Matching dashboard theme */
+            background-color: #ffffff; /* Always white background */
         }
         #canvas-container {
             width: 100vw;
@@ -20,7 +20,7 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            color: #cdd6f4;
+            color: #555555; /* Visible text color on white background */
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             font-size: 14px;
             font-weight: 500;
@@ -45,9 +45,17 @@
         const container = document.getElementById('canvas-container');
         const loadingEl = document.getElementById('loading');
 
+        // Parse theme from URL query parameter
+        const urlParams = new URLSearchParams(window.location.search);
+        const initialTheme = urlParams.get('theme') || 'light';
+        let isDark = initialTheme === 'dark';
+
+        // Apply body background immediately (always white background)
+        document.body.style.backgroundColor = '#ffffff';
+
         // Scene setup
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x11111b);
+        scene.background = new THREE.Color(0xffffff);
 
         // Camera setup (Z is up in ROS/URDF, so set camera up vector to Z=1)
         const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 10);
@@ -69,12 +77,12 @@
         controls.maxPolarAngle = Math.PI / 2 + 0.1; // Don't go too far below ground
         controls.target.set(0, 0, 0.4);
 
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+        // Lighting (adjusted to prevent washed-out visual appearance)
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
         scene.add(ambientLight);
 
         // Warm Key Light
-        const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
         keyLight.position.set(2, 2, 3);
         keyLight.castShadow = true;
         keyLight.shadow.mapSize.width = 1024;
@@ -83,17 +91,19 @@
         scene.add(keyLight);
 
         // Cool Fill/Rim Light
-        const fillLight = new THREE.DirectionalLight(0x89b4fa, 1.2);
+        const fillLight = new THREE.DirectionalLight(0x89b4fa, 0.5);
         fillLight.position.set(-2, -2, 2);
         scene.add(fillLight);
 
         // Top Down Soft Light
-        const topLight = new THREE.DirectionalLight(0xffffff, 1.5);
+        const topLight = new THREE.DirectionalLight(0xffffff, 0.5);
         topLight.position.set(0, 0, 4);
         scene.add(topLight);
 
-        // Premium Grid (10m x 10m grid, major lines every 1m, minor every 10cm)
-        const gridHelper = new THREE.GridHelper(10, 100, 0x585b70, 0x313244);
+        // Premium Grid (10m x 10m grid, major lines every 1m, minor every 10cm) - always light for white background
+        const gridColor1 = 0xb0b0b5;
+        const gridColor2 = 0xdcdce0;
+        let gridHelper = new THREE.GridHelper(10, 100, gridColor1, gridColor2);
         gridHelper.rotation.x = Math.PI / 2; // Orient grid with Z as up
         gridHelper.position.z = -0.001;      // Prevent z-fighting
         scene.add(gridHelper);
@@ -108,6 +118,7 @@
         let jointGroups = {};
         const axesHelpers = [];
         let axesEnabled = false; // Sync axes state locally
+        let gridEnabled = true;   // Sync grid state globally
         let trackingTargetName = "None"; // "None" | "gripper_base" etc.
         let trackingMode = "look_at";     // "look_at" | "chase"
         const prevTargetPos = new THREE.Vector3();
@@ -269,8 +280,202 @@
             return null;
         }
 
+        let customMaterialsMap = {};
+        let linkMeshToMaterialMap = {};
+
+        function getMeshBasename(path) {
+            if (!path) return "";
+            const parts = path.split('/');
+            return parts[parts.length - 1].toLowerCase();
+        }
+
+        async function fetchAndParseMaterialsForURDF(urdfXML, urdfPath = null) {
+            customMaterialsMap = {};
+            linkMeshToMaterialMap = {};
+
+            // 1. Parse mesh to material mapping and inline material colors from URDF XML
+            try {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(urdfXML, "text/xml");
+                
+                // Parse all materials defined directly inside the URDF XML
+                const xmlMaterials = doc.getElementsByTagName("material");
+                for (let i = 0; i < xmlMaterials.length; i++) {
+                    const mat = xmlMaterials[i];
+                    const name = mat.getAttribute("name");
+                    const colorEl = mat.getElementsByTagName("color")[0];
+                    if (name && colorEl) {
+                        const rgbaStr = colorEl.getAttribute("rgba");
+                        if (rgbaStr) {
+                            const parts = rgbaStr.trim().split(/\s+/).map(Number);
+                            if (parts.length >= 3) {
+                                const r = Math.min(255, Math.max(0, Math.round(parts[0] * 255)));
+                                const g = Math.min(255, Math.max(0, Math.round(parts[1] * 255)));
+                                const b = Math.min(255, Math.max(0, Math.round(parts[2] * 255)));
+                                const hex = (r << 16) | (g << 8) | b;
+                                customMaterialsMap[name] = {
+                                    colorHex: hex,
+                                    metalness: name.toLowerCase().includes("metal") ? 0.55 : 0.15,
+                                    roughness: name.toLowerCase().includes("metal") ? 0.25 : 0.45
+                                };
+                            }
+                        }
+                    }
+                }
+
+                // Map mesh basenames to material names
+                const links = doc.getElementsByTagName("link");
+                for (let i = 0; i < links.length; i++) {
+                    const link = links[i];
+                    const visuals = link.getElementsByTagName("visual");
+                    for (let j = 0; j < visuals.length; j++) {
+                        const visual = visuals[j];
+                        const meshes = visual.getElementsByTagName("mesh");
+                        const materials = visual.getElementsByTagName("material");
+                        if (meshes.length > 0 && materials.length > 0) {
+                            const filename = meshes[0].getAttribute("filename");
+                            const matName = materials[0].getAttribute("name");
+                            if (filename && matName) {
+                                const basename = getMeshBasename(filename);
+                                linkMeshToMaterialMap[basename] = matName;
+                            }
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn("Failed to parse mesh-to-material mapping from URDF:", e);
+            }
+
+            // 2. Resolve packages and fetch materials.xacro
+            const packages = new Set();
+            const regex = /package:\/\/([^\/]+)/g;
+            let match;
+            while ((match = regex.exec(urdfXML)) !== null) {
+                packages.add(match[1]);
+            }
+            
+            if (urdfPath) {
+                const pathParts = urdfPath.split('/');
+                const pkgIdx = pathParts.indexOf('packages');
+                if (pkgIdx !== -1 && pkgIdx + 1 < pathParts.length) {
+                    packages.add(pathParts[pkgIdx + 1]);
+                }
+            }
+
+            const packageList = Array.from(packages);
+            for (const pkg of packageList) {
+                const materialsUrl = `/api/packages/${pkg}/urdf/materials.xacro`;
+                try {
+                    const res = await fetch(materialsUrl);
+                    if (res.ok) {
+                        const materialsXml = await res.text();
+                        const parser = new DOMParser();
+                        const doc = parser.parseFromString(materialsXml, "text/xml");
+                        const materials = doc.getElementsByTagName("material");
+                        for (let i = 0; i < materials.length; i++) {
+                            const mat = materials[i];
+                            const name = mat.getAttribute("name");
+                            const colorEl = mat.getElementsByTagName("color")[0];
+                            if (name && colorEl) {
+                                const rgbaStr = colorEl.getAttribute("rgba");
+                                if (rgbaStr) {
+                                    const parts = rgbaStr.trim().split(/\s+/).map(Number);
+                                    if (parts.length >= 3) {
+                                        const r = Math.min(255, Math.max(0, Math.round(parts[0] * 255)));
+                                        const g = Math.min(255, Math.max(0, Math.round(parts[1] * 255)));
+                                        const b = Math.min(255, Math.max(0, Math.round(parts[2] * 255)));
+                                        const hex = (r << 16) | (g << 8) | b;
+                                        customMaterialsMap[name] = {
+                                            colorHex: hex,
+                                            metalness: name.toLowerCase().includes("metal") ? 0.55 : 0.15,
+                                            roughness: name.toLowerCase().includes("metal") ? 0.25 : 0.45
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (err) {
+                    console.log(`Failed to fetch materials from package ${pkg}:`, err);
+                }
+            }
+            console.log("Resolved custom materials map:", customMaterialsMap);
+            console.log("Resolved mesh to material map:", linkMeshToMaterialMap);
+        }
+
+        function createMaterialForPath(path) {
+            const basename = getMeshBasename(path);
+            const matName = linkMeshToMaterialMap[basename];
+            
+            if (matName && customMaterialsMap[matName]) {
+                const customMat = customMaterialsMap[matName];
+                let metalness = customMat.metalness;
+                let roughness = customMat.roughness;
+                
+                // Specific metallic overrides for premium visual looks
+                const lowerMatName = matName.toLowerCase();
+                if (lowerMatName.includes("link2") || lowerMatName.includes("metal")) {
+                    metalness = 0.55;
+                    roughness = 0.25;
+                } else if (lowerMatName.includes("link3") || lowerMatName.includes("white")) {
+                    metalness = 0.15;
+                    roughness = 0.50;
+                }
+                
+                return new THREE.MeshStandardMaterial({
+                    color: new THREE.Color(customMat.colorHex),
+                    metalness: metalness,
+                    roughness: roughness
+                });
+            }
+
+            let colorHex = 0xa6adc8; // default silver/light grey
+            let metalness = 0.15;
+            let roughness = 0.45;
+
+            const lowerPath = path.toLowerCase();
+            if (lowerPath.includes("zu5_meshes") || lowerPath.includes("jaka_zu5")) {
+                // Julie JAKA Zu5 custom material colors from materials.xacro
+                if (lowerPath.includes("link_0") || lowerPath.includes("link_1")) {
+                    colorHex = 0xb23333; // jaka_red/brown
+                } else if (lowerPath.includes("link_2")) {
+                    colorHex = 0xbfbfbf; // jaka_metal
+                    metalness = 0.55;
+                    roughness = 0.25;
+                } else if (lowerPath.includes("link_3")) {
+                    colorHex = 0xeeeeee; // jaka_white
+                } else if (lowerPath.includes("link_4") || lowerPath.includes("link_5") || lowerPath.includes("link_6")) {
+                    colorHex = 0xb23333; // jaka_red/brown
+                }
+            } else if (path.includes("Link_0") || path.includes("base_link")) {
+                colorHex = 0x313244; // dark base
+            } else if (path.includes("gripper") || path.includes("2fg7") || path.includes("jaw") || path.includes("gear") || path.includes("support")) {
+                if (path.includes("left_finger") || path.includes("right_finger") || path.includes("left_gear") || path.includes("right_gear") || path.includes("jaw")) {
+                    colorHex = 0x585b70; // steel fingers/jaw
+                } else if (path.includes("camera_mount")) {
+                    colorHex = 0xf38ba8; // pink camera mount
+                } else {
+                    colorHex = 0x89b4fa; // blue base
+                }
+            } else {
+                // Alternating link silver/light-grey
+                if (path.includes("Link_2") || path.includes("Link_4") || path.includes("Link_6") || path.includes("elbow") || path.includes("wrist")) {
+                    colorHex = 0xa6adc8;
+                } else {
+                    colorHex = 0xcdd6f4;
+                }
+            }
+            
+            return new THREE.MeshStandardMaterial({
+                color: new THREE.Color(colorHex),
+                metalness: metalness,
+                roughness: roughness
+            });
+        }
+
         // Dynamic URDF Loader and Mesh Parser
-        function loadURDFModel(urdfXML) {
+        // Dynamic URDF Loader and Mesh Parser
+        async function loadURDFModel(urdfXML) {
             if (!urdfXML || urdfXML === currentURDFString) return;
             currentURDFString = urdfXML;
 
@@ -284,7 +489,94 @@
             loadingEl.innerText = "Parsing URDF & Loading Meshes...";
             loadingEl.style.display = 'block';
 
-            const loader = new URDFLoader();
+            // Wait for materials fetch and parse
+            await fetchAndParseMaterialsForURDF(urdfXML);
+
+            // Create loading manager to coordinate async mesh loads
+            const manager = new THREE.LoadingManager();
+            manager.onLoad = () => {
+                console.log("All meshes successfully loaded in robot_viewer.");
+                if (robot) {
+                    // Traverse and override materials
+                    robot.traverse(child => {
+                        if (child.isMesh && child.material) {
+                            const matName = child.material.name;
+                            if (matName) {
+                                // Try exact match first
+                                let customMat = customMaterialsMap[matName];
+                                // Try case-insensitive match
+                                if (!customMat) {
+                                    const lowerName = matName.toLowerCase();
+                                    const foundKey = Object.keys(customMaterialsMap).find(k => k.toLowerCase() === lowerName);
+                                    if (foundKey) {
+                                        customMat = customMaterialsMap[foundKey];
+                                    }
+                                }
+                                
+                                if (customMat) {
+                                    let metalness = customMat.metalness;
+                                    let roughness = customMat.roughness;
+                                    const lowerMatName = matName.toLowerCase();
+                                    if (lowerMatName.includes("link2") || lowerMatName.includes("metal")) {
+                                        metalness = 0.55;
+                                        roughness = 0.25;
+                                    } else if (lowerMatName.includes("link3") || lowerMatName.includes("white")) {
+                                        metalness = 0.15;
+                                        roughness = 0.50;
+                                    }
+                                    
+                                    child.material = new THREE.MeshStandardMaterial({
+                                        color: new THREE.Color(customMat.colorHex),
+                                        metalness: metalness,
+                                        roughness: roughness,
+                                        name: matName
+                                    });
+                                    child.castShadow = true;
+                                    child.receiveShadow = true;
+                                } else {
+                                    // Fallback to name-based heuristic
+                                    const lowerName = child.name.toLowerCase();
+                                    let colorHex = null;
+                                    let metalness = 0.15;
+                                    let roughness = 0.45;
+                                    if (lowerName.includes("link_0") || lowerName.includes("link_1") || lowerName.includes("link0") || lowerName.includes("link1")) {
+                                        colorHex = 0xb23333; // JAKA red
+                                    } else if (lowerName.includes("link_2") || lowerName.includes("link2")) {
+                                        colorHex = 0xbfbfbf; // JAKA metal
+                                        metalness = 0.55;
+                                        roughness = 0.25;
+                                    } else if (lowerName.includes("link_3") || lowerName.includes("link3")) {
+                                        colorHex = 0xeeeeee; // JAKA white
+                                    } else if (lowerName.includes("link_4") || lowerName.includes("link_5") || lowerName.includes("link_6") || lowerName.includes("link4") || lowerName.includes("link5") || lowerName.includes("link6")) {
+                                        colorHex = 0xb23333; // JAKA red
+                                    }
+                                    
+                                    if (colorHex !== null) {
+                                        child.material = new THREE.MeshStandardMaterial({
+                                            color: new THREE.Color(colorHex),
+                                            metalness: metalness,
+                                            roughness: roughness,
+                                            name: matName
+                                        });
+                                        child.castShadow = true;
+                                        child.receiveShadow = true;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+                
+                // Hide loading overlay
+                loadingEl.style.opacity = '0';
+                setTimeout(() => {
+                    if (loadingEl.style.opacity === '0') {
+                        loadingEl.style.display = 'none';
+                    }
+                }, 500);
+            };
+
+            const loader = new URDFLoader(manager);
             // Package Directory Map
             loader.packages = new Proxy({}, {
                 get: (target, name) => {
@@ -294,35 +586,6 @@
                     return true;
                 }
             });
-
-            function createMaterialForPath(path) {
-                // Custom visual themes (Catppuccin color codes) mapped dynamically by path name
-                let colorHex = 0xa6adc8; // default silver/light grey
-                if (path.includes("Link_0") || path.includes("base_link")) {
-                    colorHex = 0x313244; // dark base
-                } else if (path.includes("gripper") || path.includes("2fg7") || path.includes("jaw") || path.includes("gear") || path.includes("support")) {
-                    if (path.includes("left_finger") || path.includes("right_finger") || path.includes("left_gear") || path.includes("right_gear") || path.includes("jaw")) {
-                        colorHex = 0x585b70; // steel fingers/jaw
-                    } else if (path.includes("camera_mount")) {
-                        colorHex = 0xf38ba8; // pink camera mount
-                    } else {
-                        colorHex = 0x89b4fa; // blue base
-                    }
-                } else {
-                    // Alternating link silver/light-grey
-                    if (path.includes("Link_2") || path.includes("Link_4") || path.includes("Link_6") || path.includes("elbow") || path.includes("wrist")) {
-                        colorHex = 0xa6adc8;
-                    } else {
-                        colorHex = 0xcdd6f4;
-                    }
-                }
-                
-                return new THREE.MeshStandardMaterial({
-                    color: new THREE.Color(colorHex),
-                    metalness: 0.15,
-                    roughness: 0.45
-                });
-            }
 
             // Custom GLTF, OBJ, and STL Loader hook supporting dynamic package directories
             loader.loadMeshCb = (path, manager, onComplete) => {
@@ -335,7 +598,6 @@
                                 if (child.isMesh) {
                                     child.castShadow = true;
                                     child.receiveShadow = true;
-                                    child.material = createMaterialForPath(path);
                                 }
                             });
                             onComplete(gltf.scene);
@@ -406,15 +668,7 @@
                     }
                 });
 
-                // Hide loading overlay
-                loadingEl.style.opacity = '0';
-                setTimeout(() => {
-                    if (loadingEl.style.opacity === '0') {
-                        loadingEl.style.display = 'none';
-                    }
-                }, 500);
-
-                console.log("Dynamically loaded robot model successfully.");
+                console.log("Dynamically parsed robot URDF XML.");
             } catch (err) {
                 console.error("Failed to load URDF:", err);
                 loadingEl.innerText = "Error loading 3D model: " + err.message;
@@ -451,7 +705,8 @@
                         }
                     });
                 }
-            } else if (tf && Object.keys(tf).length > 0) {
+            }
+            if (tf && Object.keys(tf).length > 0) {
                 // Apply TF transforms dynamically
                 Object.keys(tf).forEach(childFrameId => {
                     const tfEntry = tf[childFrameId];
@@ -505,9 +760,12 @@
             // Raw telemetry post backwards-compatibility
             if (data.type === 'setJointAngles') {
                 if (data.robotDescription) {
-                    loadURDFModel(data.robotDescription);
+                    loadURDFModel(data.robotDescription).then(() => {
+                        window.setJointAngles(data.joints, data.gripperStroke || 0.0, data.tf, data.jointNames);
+                    });
+                } else {
+                    window.setJointAngles(data.joints, data.gripperStroke || 0.0, data.tf, data.jointNames);
                 }
-                window.setJointAngles(data.joints, data.gripperStroke || 0.0, data.tf, data.jointNames);
                 return;
             }
 
@@ -516,9 +774,12 @@
             switch (data.event) {
                 case 'SET_JOINT_STATES':
                     if (data.payload.robotDescription) {
-                        loadURDFModel(data.payload.robotDescription);
+                        loadURDFModel(data.payload.robotDescription).then(() => {
+                            window.setJointAngles(data.payload.joints, data.payload.gripperStroke || 0.0, data.payload.tf, data.payload.jointNames);
+                        });
+                    } else {
+                        window.setJointAngles(data.payload.joints, data.payload.gripperStroke || 0.0, data.payload.tf, data.payload.jointNames);
                     }
-                    window.setJointAngles(data.payload.joints, data.payload.gripperStroke || 0.0, data.payload.tf, data.payload.jointNames);
                     break;
                     
                 case 'TOGGLE_AXES':
@@ -529,11 +790,30 @@
                     break;
                     
                 case 'TOGGLE_GRID':
-                    const gridEnabled = !!data.payload.enabled;
+                    gridEnabled = !!data.payload.enabled;
                     if (gridHelper) gridHelper.visible = gridEnabled;
                     if (ground) ground.visible = gridEnabled;
                     break;
                     
+                case 'SET_THEME':
+                    const theme = data.payload.theme;
+                    isDark = theme === 'dark';
+                    document.body.style.backgroundColor = '#ffffff';
+                    scene.background = new THREE.Color(0xffffff);
+                    
+                    // Recreate grid helper (always light/soft contrast for white background)
+                    if (gridHelper) {
+                        scene.remove(gridHelper);
+                    }
+                    const gColor1 = 0xb0b0b5;
+                    const gColor2 = 0xdcdce0;
+                    gridHelper = new THREE.GridHelper(10, 100, gColor1, gColor2);
+                    gridHelper.rotation.x = Math.PI / 2;
+                    gridHelper.position.z = -0.001;
+                    gridHelper.visible = gridEnabled;
+                    scene.add(gridHelper);
+                    break;
+
                 case 'SET_TRACKING_LOCK':
                     trackingTargetName = data.payload.enabled ? data.payload.targetLink : "None";
                     trackingMode = data.payload.mode || "look_at";

@@ -3,8 +3,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../services/providers.dart';
 
 class LogMessage {
   final String timestamp;
@@ -44,7 +46,7 @@ class LogMessage {
   }
 }
 
-class TerminalLogsWidget extends StatefulWidget {
+class TerminalLogsWidget extends ConsumerStatefulWidget {
   final String logsWsUrl;
   final int maxBufferSize;
 
@@ -55,10 +57,10 @@ class TerminalLogsWidget extends StatefulWidget {
   });
 
   @override
-  State<TerminalLogsWidget> createState() => _TerminalLogsWidgetState();
+  ConsumerState<TerminalLogsWidget> createState() => _TerminalLogsWidgetState();
 }
 
-class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
+class _TerminalLogsWidgetState extends ConsumerState<TerminalLogsWidget> {
   final List<LogMessage> _logsBuffer = [];
   final ScrollController _scrollController = ScrollController();
   WebSocketChannel? _wsChannel;
@@ -203,11 +205,20 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final cardBg = isDarkMode ? const Color(0xFF11111B) : const Color(0xFFF8F8FA);
+    final headerBg = isDarkMode ? const Color(0xFF181825) : const Color(0xFFECECEF);
+    final borderCol = isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final subtextCol = isDarkMode ? Colors.grey : const Color(0xFF555555);
+    final greenCol = isDarkMode ? const Color(0xFFA6E3A1) : const Color(0xFF2EA85C);
+    final redCol = isDarkMode ? const Color(0xFFF38BA8) : const Color(0xFFD92B2B);
+
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF11111B), // Shell black
+        color: cardBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF313244)),
+        border: Border.all(color: borderCol),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -215,7 +226,7 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
           // Console header
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            color: const Color(0xFF181825),
+            color: headerBg,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -223,12 +234,12 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(LucideIcons.terminal, size: 16, color: Color(0xFFA6E3A1)),
+                      Icon(LucideIcons.terminal, size: 16, color: greenCol),
                       const SizedBox(width: 6),
-                      const Text(
+                      Text(
                         'Console',
                         style: TextStyle(
-                          color: Color(0xFFCDD6F4),
+                          color: textCol,
                           fontFamily: 'monospace',
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
@@ -241,22 +252,22 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                           height: 24,
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF313244),
+                            color: isDarkMode ? const Color(0xFF313244) : const Color(0xFFFFFFFF),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: const Color(0xFF45475A)),
+                            border: Border.all(color: isDarkMode ? const Color(0xFF45475A) : const Color(0xFFD2D2D6)),
                           ),
                           child: DropdownButtonHideUnderline(
                             child: DropdownButton<String>(
                               isExpanded: true,
                               value: _selectedRole,
-                              dropdownColor: const Color(0xFF1E1E2E),
-                              icon: const Padding(
-                                padding: EdgeInsets.only(left: 4),
-                                child: Icon(LucideIcons.chevronDown, size: 10, color: Color(0xFFCDD6F4)),
+                              dropdownColor: isDarkMode ? const Color(0xFF1E1E2E) : const Color(0xFFFFFFFF),
+                              icon: Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: Icon(LucideIcons.chevronDown, size: 10, color: textCol),
                               ),
                               isDense: true,
-                              style: const TextStyle(
-                                color: Color(0xFFCDD6F4),
+                              style: TextStyle(
+                                color: textCol,
                                 fontSize: 11,
                                 fontFamily: 'monospace',
                               ),
@@ -275,6 +286,7 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                                   child: Text(
                                     _getRoleDisplayName(role),
                                     overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: textCol),
                                   ),
                                 );
                               }).toList(),
@@ -285,7 +297,7 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                       const SizedBox(width: 6),
                       Text(
                         '(${_filteredLogs.length})',
-                        style: const TextStyle(color: Colors.grey, fontSize: 10),
+                        style: TextStyle(color: subtextCol, fontSize: 10),
                       )
                     ],
                   ),
@@ -303,22 +315,24 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: _autoScroll ? const Color(0xFF313244) : Colors.transparent,
+                          color: _autoScroll
+                              ? (isDarkMode ? const Color(0xFF313244) : const Color(0xFFECECEF))
+                              : Colors.transparent,
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: const Color(0xFF313244)),
+                          border: Border.all(color: isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6)),
                         ),
                         child: Row(
                           children: [
                             Icon(
                               _autoScroll ? LucideIcons.lock : LucideIcons.unlock,
                               size: 12,
-                              color: _autoScroll ? const Color(0xFFA6E3A1) : Colors.grey,
+                              color: _autoScroll ? greenCol : subtextCol,
                             ),
                             const SizedBox(width: 4),
                             Text(
                               'Auto-scroll',
                               style: TextStyle(
-                                color: _autoScroll ? const Color(0xFFA6E3A1) : Colors.grey,
+                                color: _autoScroll ? greenCol : subtextCol,
                                 fontSize: 11,
                               ),
                             )
@@ -328,7 +342,7 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                     ),
                     const SizedBox(width: 8),
                     IconButton(
-                      icon: const Icon(LucideIcons.trash2, size: 14, color: Color(0xFFF38BA8)),
+                      icon: Icon(LucideIcons.trash2, size: 14, color: redCol),
                       onPressed: () {
                         setState(() {
                           _logsBuffer.clear();
@@ -351,30 +365,33 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
                 itemCount: _filteredLogs.length,
                 itemBuilder: (context, index) {
                   final log = _filteredLogs[index];
+                  final timestampCol = isDarkMode ? const Color(0xFF9399B2) : const Color(0xFF555555);
+                  final roleCol = isDarkMode ? const Color(0xFFB4BEFE) : const Color(0xFF1F6FEB);
+
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2.0),
                     child: RichText(
                       text: TextSpan(
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 12,
-                          color: Color(0xFFCDD6F4),
+                          color: textCol,
                         ),
                         children: [
                           TextSpan(
                             text: '[${log.timestamp}] ',
-                            style: const TextStyle(color: Color(0xFF9399B2)),
+                            style: TextStyle(color: timestampCol),
                           ),
                           if (_selectedRole == 'all' && log.role.isNotEmpty && log.role != 'system')
                             TextSpan(
                               text: '${log.role.toUpperCase()} ',
-                              style: const TextStyle(
-                                  color: Color(0xFFB4BEFE),
+                              style: TextStyle(
+                                  color: roleCol,
                                   fontWeight: FontWeight.bold),
                             ),
                           TextSpan(
                             text: '${log.level.padRight(5)} ',
-                            style: TextStyle(color: _getLevelColor(log.level), fontWeight: FontWeight.bold),
+                            style: TextStyle(color: _getLevelColor(log.level, isDarkMode), fontWeight: FontWeight.bold),
                           ),
                           TextSpan(text: log.message),
                         ],
@@ -390,20 +407,20 @@ class _TerminalLogsWidgetState extends State<TerminalLogsWidget> {
     );
   }
 
-  Color _getLevelColor(String level) {
+  Color _getLevelColor(String level, bool isDarkMode) {
     switch (level.toUpperCase()) {
       case 'ERROR':
-        return const Color(0xFFF38BA8); // Red
+        return isDarkMode ? const Color(0xFFF38BA8) : const Color(0xFFD92B2B); // Red
       case 'WARNING':
       case 'WARN':
-        return const Color(0xFFFAB387); // Orange
+        return isDarkMode ? const Color(0xFFFAB387) : const Color(0xFFE28413); // Orange
       case 'SYSTEM':
-        return const Color(0xFFF9E2AF); // Yellow
+        return isDarkMode ? const Color(0xFFF9E2AF) : const Color(0xFF8B5CF6); // Yellow/Purple
       case 'DEBUG':
-        return const Color(0xFF94E2D5); // Teal
+        return isDarkMode ? const Color(0xFF94E2D5) : const Color(0xFF0D9488); // Teal
       case 'INFO':
       default:
-        return const Color(0xFFA6E3A1); // Green
+        return isDarkMode ? const Color(0xFFA6E3A1) : const Color(0xFF2EA85C); // Green
     }
   }
 }

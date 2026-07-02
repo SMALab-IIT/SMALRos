@@ -4,11 +4,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_vlc_player/flutter_vlc_player.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../services/providers.dart';
 
-class CameraFeedWidget extends StatefulWidget {
+class CameraFeedWidget extends ConsumerStatefulWidget {
   final String streamUrl; // Either rtsp://... or ws://...
   final bool useWebSocketProxy;
 
@@ -19,10 +21,10 @@ class CameraFeedWidget extends StatefulWidget {
   });
 
   @override
-  State<CameraFeedWidget> createState() => _CameraFeedWidgetState();
+  ConsumerState<CameraFeedWidget> createState() => _CameraFeedWidgetState();
 }
 
-class _CameraFeedWidgetState extends State<CameraFeedWidget> {
+class _CameraFeedWidgetState extends ConsumerState<CameraFeedWidget> {
   VlcPlayerController? _vlcViewController;
   WebSocketChannel? _wsChannel;
   StreamSubscription? _wsSubscription;
@@ -151,14 +153,20 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final cardBg = isDarkMode ? const Color(0xFF1A1A1A) : const Color(0xFFFFFFFF);
+    final borderCol = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final subtextCol = isDarkMode ? Colors.grey : const Color(0xFF555555);
+
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF1E1E2E),
+        color: cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF313244)),
+        border: Border.all(color: borderCol),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.3),
+            color: Colors.black.withOpacity(isDarkMode ? 0.3 : 0.08),
             blurRadius: 10,
             offset: const Offset(0, 4),
           )
@@ -176,12 +184,12 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
               children: [
                 Row(
                   children: [
-                    Icon(LucideIcons.camera, color: const Color(0xFFF38BA8)),
+                    Icon(LucideIcons.camera, color: isDarkMode ? const Color(0xFFF38BA8) : const Color(0xFFD92B2B)),
                     const SizedBox(width: 8),
-                    const Text(
+                    Text(
                       'Live Camera Feed',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: textCol,
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                       ),
@@ -193,7 +201,7 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
                     IconButton(
                       icon: Icon(
                         _isStreaming ? LucideIcons.pause : LucideIcons.play,
-                        color: const Color(0xFFCDD6F4),
+                        color: isDarkMode ? const Color(0xFFCDD6F4) : const Color(0xFF121212),
                         size: 18,
                       ),
                       onPressed: () {
@@ -215,7 +223,7 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
                       width: 8,
                       height: 8,
                       decoration: BoxDecoration(
-                        color: _isStreaming ? const Color(0xFFA6E3A1) : Colors.grey,
+                        color: _isStreaming ? (isDarkMode ? const Color(0xFFA6E3A1) : const Color(0xFF2EA85C)) : Colors.grey,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -230,10 +238,10 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
               color: Colors.black,
               child: _isStreaming
                   ? (_webSocketMode ? _buildWebSocketFeed() : _buildVlcFeed())
-                  : const Center(
+                  : Center(
                       child: Text(
                         'Camera stream paused',
-                        style: TextStyle(color: Colors.grey),
+                        style: TextStyle(color: subtextCol),
                       ),
                     ),
             ),
@@ -245,16 +253,20 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
 
   Widget _buildVlcFeed() {
     if (_vlcViewController == null) return const SizedBox();
+    final isDarkMode = ref.read(isDarkModeProvider);
+    final indicatorCol = isDarkMode ? const Color(0xFFF38BA8) : const Color(0xFFD92B2B);
     return VlcPlayer(
       controller: _vlcViewController!,
       aspectRatio: 16 / 9,
-      placeholder: const Center(
-        child: CircularProgressIndicator(color: Color(0xFFF38BA8)),
+      placeholder: Center(
+        child: CircularProgressIndicator(color: indicatorCol),
       ),
     );
   }
 
   Widget _buildWebSocketFeed() {
+    final isDarkMode = ref.read(isDarkModeProvider);
+    final indicatorCol = isDarkMode ? const Color(0xFFF38BA8) : const Color(0xFFD92B2B);
     if (_errorMessage != null && _frameBytes == null) {
       return Center(
         child: Padding(
@@ -262,7 +274,7 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(LucideIcons.wifiOff, color: Color(0xFFF38BA8), size: 40),
+              Icon(LucideIcons.wifiOff, color: indicatorCol, size: 40),
               const SizedBox(height: 12),
               const Text(
                 'Camera Connection Lost',
@@ -281,13 +293,13 @@ class _CameraFeedWidgetState extends State<CameraFeedWidget> {
     }
 
     if (_frameBytes == null) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            CircularProgressIndicator(color: Color(0xFFF38BA8)),
-            SizedBox(height: 12),
-            Text(
+            CircularProgressIndicator(color: indicatorCol),
+            const SizedBox(height: 12),
+            const Text(
               'Connecting to live feed...',
               style: TextStyle(color: Colors.grey, fontSize: 13),
             ),

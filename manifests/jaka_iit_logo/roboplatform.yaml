@@ -9,7 +9,7 @@ project:
   icon: "assets/project_icon.png"
 
 workspace:
-  ros2_path: "~/Music/Julie-inspection"
+  ros2_path: "~/Videos/Julie-inspection-main"
   ros2_distro: "humble"
 
 runtime:

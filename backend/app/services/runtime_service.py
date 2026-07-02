@@ -86,10 +86,27 @@ class RuntimeService:
 
     async def stop_project(self, project_id: str) -> RuntimeStatus:
         """Stop the active project."""
-        if not self._active_session or self._active_session.project_id != project_id:
-            raise ValueError(f"Project '{project_id}' is not currently running")
+        if not self._active_session:
+            logger.info(f"Stop requested for '{project_id}' but no session was active. Returning idle status.")
+            return RuntimeStatus(
+                project_id=project_id,
+                mode=RuntimeMode.SIMULATION,
+                state=RuntimeState.IDLE,
+                safety_state=SafetyState.NORMAL,
+                processes=[],
+                error_message=None,
+                started_at=None,
+                bridge_status=None,
+            )
 
-        registry.set_status(project_id, ProjectStatus.STOPPING)
+        actual_project_id = self._active_session.project_id
+        if actual_project_id != project_id:
+            logger.warning(
+                f"Stop requested for '{project_id}' but active project is '{actual_project_id}'. "
+                f"Stopping '{actual_project_id}' gracefully."
+            )
+
+        registry.set_status(actual_project_id, ProjectStatus.STOPPING)
         status = await self._active_session.stop()
 
         # Reset telemetry state cache
@@ -106,7 +123,7 @@ class RuntimeService:
         except Exception as e:
             logger.warning(f"Failed to start global simulation bridge: {e}")
 
-        registry.set_status(project_id, ProjectStatus.IDLE)
+        registry.set_status(actual_project_id, ProjectStatus.IDLE)
 
         return status
 

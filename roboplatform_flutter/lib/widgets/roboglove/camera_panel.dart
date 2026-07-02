@@ -4,10 +4,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../../services/providers.dart';
 
-class CameraPanel extends StatefulWidget {
+class CameraPanel extends ConsumerStatefulWidget {
   final String baseUrl;
   final String? initialTopic;
 
@@ -18,10 +20,10 @@ class CameraPanel extends StatefulWidget {
   });
 
   @override
-  State<CameraPanel> createState() => _CameraPanelState();
+  ConsumerState<CameraPanel> createState() => _CameraPanelState();
 }
 
-class _CameraPanelState extends State<CameraPanel> {
+class _CameraPanelState extends ConsumerState<CameraPanel> {
   WebSocketChannel? _wsChannel;
   StreamSubscription? _wsSubscription;
   Timer? _reconnectTimer;
@@ -227,6 +229,13 @@ class _CameraPanelState extends State<CameraPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final headerBg = isDarkMode ? const Color(0xFF11111B) : const Color(0xFFECECEF);
+    final borderCol = isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6);
+    final dropdownBg = isDarkMode ? const Color(0xFF181825) : const Color(0xFFFFFFFF);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final subtextColor = isDarkMode ? Colors.grey : const Color(0xFF555555);
+
     // If we have no camera topics advertised, populate with standard common feeds
     final List<String> availableTopics = _cameraTopics.isNotEmpty
         ? _cameraTopics
@@ -245,9 +254,9 @@ class _CameraPanelState extends State<CameraPanel> {
         // Topic selection dropdown inside the panel
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-          decoration: const BoxDecoration(
-            color: Color(0xFF11111B),
-            border: Border(bottom: BorderSide(color: Color(0xFF313244))),
+          decoration: BoxDecoration(
+            color: headerBg,
+            border: Border(bottom: BorderSide(color: borderCol)),
           ),
           child: Row(
             children: [
@@ -257,10 +266,10 @@ class _CameraPanelState extends State<CameraPanel> {
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
                     value: activeTopic,
-                    dropdownColor: const Color(0xFF181825),
+                    dropdownColor: dropdownBg,
                     isExpanded: true,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                    hint: const Text('Select active camera topic...', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                    style: TextStyle(color: textCol, fontSize: 12, fontWeight: FontWeight.bold),
+                    hint: Text('Select active camera topic...', style: TextStyle(color: subtextColor, fontSize: 12)),
                     onChanged: (val) {
                       if (val != null) {
                         setState(() {
@@ -273,7 +282,7 @@ class _CameraPanelState extends State<CameraPanel> {
                     items: availableTopics.map((topic) {
                       return DropdownMenuItem(
                         value: topic,
-                        child: Text(topic),
+                        child: Text(topic, style: TextStyle(color: textCol, fontSize: 12)),
                       );
                     }).toList(),
                   ),
@@ -283,7 +292,7 @@ class _CameraPanelState extends State<CameraPanel> {
               IconButton(
                 icon: Icon(
                   _isStreaming ? LucideIcons.pause : LucideIcons.play,
-                  color: const Color(0xFFCDD6F4),
+                  color: isDarkMode ? const Color(0xFFCDD6F4) : const Color(0xFF121212),
                   size: 16,
                 ),
                 padding: EdgeInsets.zero,
@@ -351,11 +360,13 @@ class _CameraPanelState extends State<CameraPanel> {
     }
 
     if (_frameBytes == null) {
+      final isDarkMode = ref.read(isDarkModeProvider);
+      final indicatorCol = isDarkMode ? const Color(0xFFFAB387) : const Color(0xFFE28413);
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const CircularProgressIndicator(color: Color(0xFFFAB387)),
+            CircularProgressIndicator(color: indicatorCol),
             const SizedBox(height: 16),
             Text(
               'Subscribing to $_selectedTopic...',

@@ -3,11 +3,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../models/project.dart';
+import '../../services/providers.dart';
 
-class SidebarDrawer extends StatefulWidget {
+class SidebarDrawer extends ConsumerStatefulWidget {
   final ProjectSummary project;
   final Manifest manifest;
   final ProjectStatus currentStatus;
@@ -38,10 +40,11 @@ class SidebarDrawer extends StatefulWidget {
   });
 
   @override
-  State<SidebarDrawer> createState() => _SidebarDrawerState();
+  ConsumerState<SidebarDrawer> createState() => _SidebarDrawerState();
 }
 
-class _SidebarDrawerState extends State<SidebarDrawer> {
+class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
+  bool get isDarkMode => ref.watch(isDarkModeProvider);
   WebSocketChannel? _foxgloveChannel;
   StreamSubscription? _foxgloveSubscription;
   Timer? _reconnectTimer;
@@ -174,13 +177,18 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
       return topic.contains(query) || type.contains(query);
     }).toList();
 
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final drawerBg = isDarkMode ? const Color(0xFF1A1A1A) : const Color(0xFFFFFFFF);
+    final ribbonBg = isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFF0F0F2);
+    final borderCol = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+
     return Container(
       width: double.infinity,
       height: double.infinity,
-      decoration: const BoxDecoration(
-        color: Color(0xFF1E1E2E), // Catppuccin Base panel
+      decoration: BoxDecoration(
+        color: drawerBg,
         border: Border(
-          right: BorderSide(color: Color(0xFF313244)),
+          right: BorderSide(color: borderCol),
         ),
       ),
       child: Row(
@@ -189,10 +197,10 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
           // 1. Thin Icon Ribbon Column (width: 55.0)
           Container(
             width: 55.0,
-            decoration: const BoxDecoration(
-              color: Color(0xFF181825), // Catppuccin Mantle
+            decoration: BoxDecoration(
+              color: ribbonBg,
               border: Border(
-                right: BorderSide(color: Color(0xFF313244)),
+                right: BorderSide(color: borderCol),
               ),
             ),
             child: Column(
@@ -216,8 +224,8 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
             curve: Curves.easeInOut,
             width: _isDetailOpen ? 265.0 : 0.0,
             clipBehavior: Clip.antiAlias,
-            decoration: const BoxDecoration(
-              color: Color(0xFF1E1E2E), // Catppuccin Base
+            decoration: BoxDecoration(
+              color: drawerBg,
             ),
             child: SizedBox(
               width: 265.0, // Prevent wrapping under shrinking animation
@@ -241,9 +249,12 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
   }
 
   Widget _buildRibbonTabItem(String tab, IconData icon, String tooltip) {
+    final isDarkMode = ref.read(isDarkModeProvider);
     final isActive = _activeTab == tab;
     final isDetailVisibleAndActive = isActive && _isDetailOpen;
-    final color = isDetailVisibleAndActive ? const Color(0xFFFAB387) : const Color(0xFFCDD6F4); // Peach or Text
+    final color = isDetailVisibleAndActive
+        ? const Color(0xFFD92B2B)
+        : (isDarkMode ? const Color(0xFFE0E0E0) : const Color(0xFF555555)); // Red active or grey text
 
     return Tooltip(
       message: tooltip,
@@ -265,7 +276,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
                   child: Container(
                     width: 3,
                     decoration: BoxDecoration(
-                      color: isDetailVisibleAndActive ? const Color(0xFFFAB387) : const Color(0xFF89B4FA),
+                      color: isDetailVisibleAndActive ? const Color(0xFFD92B2B) : const Color(0xFFE0E0E0),
                       borderRadius: const BorderRadius.only(
                         topRight: Radius.circular(2),
                         bottomRight: Radius.circular(2),
@@ -279,7 +290,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: isDetailVisibleAndActive
-                      ? const Color(0xFFFAB387).withOpacity(0.1)
+                      ? const Color(0xFFD92B2B).withOpacity(0.1)
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -297,7 +308,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
   }
 
   Widget _buildBottomStatusIndicator() {
-    final statusColor = widget.currentStatus == ProjectStatus.running ? const Color(0xFFA6E3A1) : Colors.grey;
+    final statusColor = widget.currentStatus == ProjectStatus.running ? const Color(0xFF2EA85C) : Colors.grey;
     return Tooltip(
       message: widget.currentStatus == ProjectStatus.running ? 'Runtime: Running' : 'Runtime: Idle',
       child: Container(
@@ -309,7 +320,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
           boxShadow: [
             if (widget.currentStatus == ProjectStatus.running)
               BoxShadow(
-                color: const Color(0xFFA6E3A1).withOpacity(0.4),
+                color: const Color(0xFF2EA85C).withOpacity(0.4),
                 blurRadius: 6,
                 spreadRadius: 2,
               ),
@@ -322,33 +333,39 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
   Widget _buildDetailHeader() {
     String title = '';
     IconData icon = LucideIcons.helpCircle;
-    Color iconColor = const Color(0xFFCDD6F4);
+    Color iconColor = const Color(0xFFE0E0E0);
 
     switch (_activeTab) {
       case 'diagnostics':
         title = 'DIAGNOSTICS';
         icon = LucideIcons.activity;
-        iconColor = const Color(0xFFF38BA8);
+        iconColor = const Color(0xFFC0392B);
         break;
       case 'panels':
         title = 'PANEL CATALOG';
         icon = LucideIcons.layoutGrid;
-        iconColor = const Color(0xFF89B4FA);
+        iconColor = const Color(0xFFD92B2B);
         break;
       case 'topics':
         title = 'ROS2 TOPICS';
         icon = LucideIcons.radio;
-        iconColor = const Color(0xFFFAB387);
+        iconColor = const Color(0xFFFF9F1C);
         break;
     }
+
+    final isDarkMode = ref.read(isDarkModeProvider);
+    final drawerBg = isDarkMode ? const Color(0xFF1A1A1A) : const Color(0xFFFFFFFF);
+    final borderCol = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final subtextCol = isDarkMode ? Colors.grey : const Color(0xFF555555);
 
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      decoration: const BoxDecoration(
-        color: Color(0xFF181825), // Mantle header
+      decoration: BoxDecoration(
+        color: drawerBg,
         border: Border(
-          bottom: BorderSide(color: Color(0xFF313244)),
+          bottom: BorderSide(color: borderCol),
         ),
       ),
       child: Row(
@@ -358,8 +375,8 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: textCol,
                 fontWeight: FontWeight.bold,
                 fontSize: 12,
                 letterSpacing: 1.2,
@@ -367,7 +384,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
             ),
           ),
           IconButton(
-            icon: const Icon(LucideIcons.chevronLeft, color: Colors.grey, size: 16),
+            icon: Icon(LucideIcons.chevronLeft, color: subtextCol, size: 16),
             tooltip: 'Collapse detail panel',
             onPressed: () {
               setState(() {
@@ -404,42 +421,48 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
   }
 
   Widget _buildStatusCard() {
+    final isDarkMode = ref.read(isDarkModeProvider);
+    final cardBg = isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFF8F8FA);
+    final borderCol = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+
     return Container(
       padding: const EdgeInsets.all(12.0),
       decoration: BoxDecoration(
-        color: const Color(0xFF11111B),
+        color: cardBg,
         borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(color: const Color(0xFF313244)),
+        border: Border.all(color: borderCol),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'HARDWARE METRICS',
             style: TextStyle(
-              color: Color(0xFFCDD6F4),
+              color: textCol,
               fontSize: 10,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.8,
             ),
           ),
           const SizedBox(height: 8),
-          _buildMetricRow('Robot Type', widget.project.robotModel, LucideIcons.bot, const Color(0xFF89B4FA)),
+          _buildMetricRow('Robot Type', widget.project.robotModel, LucideIcons.bot, const Color(0xFFD92B2B), textCol),
           const SizedBox(height: 6),
-          _buildMetricRow('End Effector', widget.project.endEffector, LucideIcons.hand, const Color(0xFFA6E3A1)),
+          _buildMetricRow('End Effector', widget.project.endEffector, LucideIcons.hand, const Color(0xFF2EA85C), textCol),
           const SizedBox(height: 6),
           _buildMetricRow(
             'Safety Controller',
             widget.isHalted ? 'HALTED' : 'NORMAL',
             widget.isHalted ? LucideIcons.shieldAlert : LucideIcons.shieldCheck,
-            widget.isHalted ? const Color(0xFFF38BA8) : const Color(0xFFA6E3A1),
+            widget.isHalted ? const Color(0xFFC0392B) : const Color(0xFF2EA85C),
+            textCol,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildMetricRow(String label, String value, IconData icon, Color color) {
+  Widget _buildMetricRow(String label, String value, IconData icon, Color color, Color textCol) {
     return Row(
       children: [
         Icon(icon, color: color, size: 14),
@@ -451,22 +474,27 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
         const Spacer(),
         Text(
           value,
-          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+          style: TextStyle(color: textCol, fontSize: 11, fontWeight: FontWeight.bold),
         ),
       ],
     );
   }
 
   Widget _buildEngineSelectorCard() {
-    final activeColor = widget.isRealMode ? const Color(0xFFFAB387) : const Color(0xFF89B4FA);
+    final isDarkMode = ref.read(isDarkModeProvider);
+    final cardBg = isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFF8F8FA);
+    final borderCol = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+    final activeColor = widget.isRealMode
+        ? (isDarkMode ? const Color(0xFFFF9F1C) : const Color(0xFFE28413))
+        : const Color(0xFFD92B2B);
     final allowed = widget.currentStatus != ProjectStatus.running && !widget.isBusy;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
       decoration: BoxDecoration(
-        color: const Color(0xFF11111B),
+        color: cardBg,
         borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(color: const Color(0xFF313244)),
+        border: Border.all(color: borderCol),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -493,10 +521,10 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
             height: 28,
             child: Switch(
               value: widget.isRealMode,
-              activeColor: const Color(0xFFFAB387),
-              activeTrackColor: const Color(0xFFFAB387).withOpacity(0.3),
-              inactiveThumbColor: const Color(0xFF89B4FA),
-              inactiveTrackColor: const Color(0xFF89B4FA).withOpacity(0.3),
+              activeColor: const Color(0xFFFF9F1C),
+              activeTrackColor: const Color(0xFFFF9F1C).withOpacity(0.3),
+              inactiveThumbColor: const Color(0xFFD92B2B),
+              inactiveTrackColor: const Color(0xFFD92B2B).withOpacity(0.3),
               onChanged: allowed ? (val) => widget.onModeChanged(val) : null,
             ),
           ),
@@ -515,21 +543,21 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
         ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
             backgroundColor: isRunning
-                ? const Color(0xFF313244)
-                : (widget.isRealMode ? const Color(0xFFFAB387) : const Color(0xFF89B4FA)),
+                ? const Color(0xFF282828)
+                : (widget.isRealMode ? const Color(0xFFFF9F1C) : const Color(0xFFD92B2B)),
             padding: const EdgeInsets.symmetric(vertical: 12),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             disabledBackgroundColor: Colors.grey.withOpacity(0.2),
           ),
           icon: Icon(
             isRunning ? LucideIcons.stopCircle : LucideIcons.playCircle,
-            color: isRunning ? const Color(0xFFF38BA8) : const Color(0xFF11111B),
+            color: isRunning ? const Color(0xFFC0392B) : Colors.white,
             size: 16,
           ),
           label: Text(
             isRunning ? 'STOP RUNTIME' : 'START RUNTIME',
             style: TextStyle(
-              color: isRunning ? const Color(0xFFF38BA8) : const Color(0xFF11111B),
+              color: isRunning ? const Color(0xFFC0392B) : Colors.white,
               fontWeight: FontWeight.bold,
               fontSize: 12,
             ),
@@ -540,15 +568,15 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
         // Emergency halt pendant button
         ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFF38BA8),
+            backgroundColor: const Color(0xFFC0392B),
             padding: const EdgeInsets.symmetric(vertical: 12),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           ),
-          icon: const Icon(LucideIcons.shieldAlert, color: Color(0xFF11111B), size: 16),
+          icon: const Icon(LucideIcons.shieldAlert, color: Colors.white, size: 16),
           label: const Text(
             'EMERGENCY HALT',
             style: TextStyle(
-              color: Color(0xFF11111B),
+              color: Colors.white,
               fontWeight: FontWeight.bold,
               fontSize: 12,
             ),
@@ -571,14 +599,14 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            Icon(LucideIcons.layoutGrid, color: Color(0xFFFAB387), size: 14),
-            SizedBox(width: 8),
+            const Icon(LucideIcons.layoutGrid, color: Color(0xFFD92B2B), size: 14),
+            const SizedBox(width: 8),
             Text(
               'WORKSPACE PANEL CATALOG',
               style: TextStyle(
-                color: Color(0xFFCDD6F4),
+                color: isDarkMode ? Colors.white : const Color(0xFF121212),
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0.8,
@@ -594,16 +622,20 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
           separatorBuilder: (context, index) => const SizedBox(height: 6),
           itemBuilder: (context, index) {
             final panel = panelCatalog[index];
+            final cardBg = isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFF8F8FA);
+            final cardBorder = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+            final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+            
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF11111B),
+                color: cardBg,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFF313244)),
+                border: Border.all(color: cardBorder),
               ),
               child: Row(
                 children: [
-                  Icon(panel['icon'] as IconData, color: const Color(0xFF89B4FA), size: 16),
+                  Icon(panel['icon'] as IconData, color: const Color(0xFFD92B2B), size: 16),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -611,7 +643,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
                       children: [
                         Text(
                           panel['name'] as String,
-                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: textCol, fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -622,7 +654,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(LucideIcons.plusCircle, color: Color(0xFFA6E3A1), size: 16),
+                    icon: const Icon(LucideIcons.plusCircle, color: Color(0xFF2EA85C), size: 16),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     tooltip: 'Insert panel into layout',
@@ -644,14 +676,14 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(LucideIcons.radio, color: Color(0xFFFAB387), size: 14),
-                SizedBox(width: 8),
+                const Icon(LucideIcons.radio, color: Color(0xFFFF9F1C), size: 14),
+                const SizedBox(width: 8),
                 Text(
                   'ACTIVE ROS2 TOPICS',
                   style: TextStyle(
-                    color: Color(0xFFCDD6F4),
+                    color: isDarkMode ? Colors.white : const Color(0xFF121212),
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.8,
@@ -665,7 +697,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
                   width: 6,
                   height: 6,
                   decoration: BoxDecoration(
-                    color: _isBridgeConnected ? const Color(0xFFA6E3A1) : Colors.grey,
+                    color: _isBridgeConnected ? const Color(0xFF2EA85C) : Colors.grey,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -673,7 +705,7 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
                 Text(
                   _isBridgeConnected ? 'ACTIVE' : 'OFFLINE',
                   style: TextStyle(
-                    color: _isBridgeConnected ? const Color(0xFFA6E3A1) : Colors.grey,
+                    color: _isBridgeConnected ? const Color(0xFF2EA85C) : Colors.grey,
                     fontSize: 8,
                     fontWeight: FontWeight.bold,
                   ),
@@ -687,18 +719,18 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
         Container(
           height: 32,
           decoration: BoxDecoration(
-            color: const Color(0xFF11111B),
+            color: isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFF8F8FA),
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: const Color(0xFF313244)),
+            border: Border.all(color: isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6)),
           ),
           child: TextField(
-            style: const TextStyle(color: Colors.white, fontSize: 11),
-            decoration: const InputDecoration(
+            style: TextStyle(color: isDarkMode ? Colors.white : const Color(0xFF121212), fontSize: 11),
+            decoration: InputDecoration(
               hintText: 'Filter active topics...',
-              hintStyle: TextStyle(color: Colors.grey, fontSize: 11),
-              prefixIcon: Icon(LucideIcons.search, color: Colors.grey, size: 12),
+              hintStyle: const TextStyle(color: Colors.grey, fontSize: 11),
+              prefixIcon: const Icon(LucideIcons.search, color: Colors.grey, size: 12),
               border: InputBorder.none,
-              contentPadding: EdgeInsets.only(bottom: 12),
+              contentPadding: const EdgeInsets.only(bottom: 12),
             ),
             onChanged: (val) {
               setState(() {
@@ -712,8 +744,9 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF11111B),
+              color: isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFF8F8FA),
               borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6)),
             ),
             child: Center(
               child: Text(
@@ -729,15 +762,15 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
           Container(
             constraints: const BoxConstraints(maxHeight: 200),
             decoration: BoxDecoration(
-              color: const Color(0xFF11111B),
+              color: isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFF8F8FA),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF313244)),
+              border: Border.all(color: isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6)),
             ),
             clipBehavior: Clip.antiAlias,
             child: ListView.separated(
               shrinkWrap: true,
               itemCount: filteredTopics.length,
-              separatorBuilder: (context, index) => const Divider(color: Color(0xFF313244), height: 1),
+              separatorBuilder: (context, index) => Divider(color: isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6), height: 1),
               itemBuilder: (context, index) {
                 final topic = filteredTopics[index];
                 return Padding(
@@ -747,8 +780,8 @@ class _SidebarDrawerState extends State<SidebarDrawer> {
                     children: [
                       Text(
                         topic['topic']!,
-                        style: const TextStyle(
-                          color: Color(0xFFCDD6F4),
+                        style: TextStyle(
+                          color: isDarkMode ? Colors.white : const Color(0xFF121212),
                           fontFamily: 'monospace',
                           fontSize: 10,
                           fontWeight: FontWeight.bold,

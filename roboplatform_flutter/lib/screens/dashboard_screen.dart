@@ -12,17 +12,17 @@ import '../widgets/roboglove/panel_layout_renderer.dart';
 import '../widgets/roboglove/sidebar_drawer.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
-  final ProjectSummary project;
-  final Manifest manifest;
-  final ApiClient apiClient;
-  final String baseUrl;
+  final ProjectSummary? project;
+  final Manifest? manifest;
+  final ApiClient? apiClient;
+  final String? baseUrl;
 
   const DashboardScreen({
     super.key,
-    required this.project,
-    required this.manifest,
-    required this.apiClient,
-    required this.baseUrl,
+    this.project,
+    this.manifest,
+    this.apiClient,
+    this.baseUrl,
   });
 
   @override
@@ -56,18 +56,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Future<void> _toggleRuntime() async {
+    final project = widget.project ?? ref.read(activeProjectProvider);
+    final manifest = widget.manifest ?? ref.read(activeManifestProvider).value;
+    final ApiClient apiClient = widget.apiClient ?? ref.read(apiClientProvider);
+    if (project == null || manifest == null) return;
+
     setState(() => _isBusy = true);
     try {
       final status = ref.read(runtimeStatusProvider).value;
       final isRunning = status?.state == RuntimeState.running || status?.state == RuntimeState.starting;
       final isRealMode = ref.read(isRealModeProvider);
-      final apiClient = ref.read(apiClientProvider);
 
       if (isRunning) {
-        await apiClient.stopProject(widget.project.id);
+        await apiClient.stopProject(project.id);
       } else {
         bool confirmedRealMode = false;
-        if (isRealMode && widget.manifest.safety.requiresRealModeConfirmation) {
+        if (isRealMode && manifest.safety.requiresRealModeConfirmation) {
           final approved = await _showRealModeConfirmationDialog();
           if (!approved) {
             setState(() => _isBusy = false);
@@ -76,7 +80,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           confirmedRealMode = true;
         }
         await apiClient.startProject(
-          widget.project.id,
+          project.id,
           isRealMode ? 'real' : 'simulation',
           confirmedRealMode: confirmedRealMode,
         );
@@ -89,9 +93,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Future<void> _triggerEmergencyHalt() async {
+    final project = widget.project ?? ref.read(activeProjectProvider);
+    final ApiClient apiClient = widget.apiClient ?? ref.read(apiClientProvider);
+    if (project == null) return;
+
     setState(() => _isBusy = true);
     try {
-      await ref.read(apiClientProvider).haltProject(widget.project.id);
+      await apiClient.haltProject(project.id);
     } catch (e) {
       _showErrorSnackBar('Emergency Halt failed to report: $e');
     } finally {
@@ -100,13 +108,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Future<void> _executeWorkflow(WorkflowButton btn) async {
+    final project = widget.project ?? ref.read(activeProjectProvider);
+    final ApiClient apiClient = widget.apiClient ?? ref.read(apiClientProvider);
+    if (project == null) return;
+
     setState(() => _isBusy = true);
     try {
-      await ref.read(apiClientProvider).executeWorkflow(widget.project.id, btn.label);
+      await apiClient.executeWorkflow(project.id, btn.label);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Executed: ${btn.label}'),
-          backgroundColor: const Color(0xFFA6E3A1),
+          backgroundColor: const Color(0xFF2EA85C),
         ),
       );
     } catch (e) {
@@ -128,7 +140,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Added new $panelType panel to split layout.'),
-        backgroundColor: const Color(0xFF89B4FA),
+        backgroundColor: const Color(0xFFD92B2B),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -138,12 +150,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: const Color(0xFFF38BA8),
+        backgroundColor: const Color(0xFFC0392B),
       ),
     );
   }
 
   Future<bool> _showRealModeConfirmationDialog() async {
+    final project = widget.project ?? ref.read(activeProjectProvider);
+    final manifest = widget.manifest ?? ref.read(activeManifestProvider).value;
+    if (project == null || manifest == null) return false;
+
     List<bool> checkStates = [false, false, false];
     return await showDialog<bool>(
           context: context,
@@ -152,16 +168,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             return StatefulBuilder(
               builder: (context, setDialogState) {
                 final allChecked = checkStates.every((e) => e);
+                final isDarkMode = ref.read(isDarkModeProvider);
+                final dialogBg = isDarkMode ? const Color(0xFF1A1A1A) : const Color(0xFFFFFFFF);
+                final dialogTextColor = isDarkMode ? Colors.white : const Color(0xFF121212);
+                final dialogSubtextColor = isDarkMode ? const Color(0xFFE0E0E0) : const Color(0xFF555555);
+                final dialogInnerBg = isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFECECEF);
+                final dialogBorderColor = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+
                 return AlertDialog(
-                  backgroundColor: const Color(0xFF1E1E2E),
+                  backgroundColor: dialogBg,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   title: Row(
-                    children: const [
-                      Icon(LucideIcons.alertTriangle, color: Color(0xFFFAB387)),
-                      SizedBox(width: 8),
+                    children: [
+                      const Icon(LucideIcons.alertTriangle, color: Color(0xFFFF9F1C)),
+                      const SizedBox(width: 8),
                       Text(
                         'REAL MODE SAFETY CHECKLIST',
-                        style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                        style: TextStyle(color: dialogTextColor, fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                     ],
                   ),
@@ -173,17 +196,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'You are about to start ${widget.project.name} in REAL mode. '
+                            'You are about to start ${project.name} in REAL mode. '
                             'Confirm the robot cell is clear and hardware is ready.',
-                            style: const TextStyle(color: Color(0xFFCDD6F4), fontSize: 13),
+                            style: TextStyle(color: dialogSubtextColor, fontSize: 13),
                           ),
                           const SizedBox(height: 16),
-                          if (widget.manifest.hardware.isNotEmpty) ...[
+                          if (manifest.hardware.isNotEmpty) ...[
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF11111B),
-                                border: Border.all(color: const Color(0xFF313244)),
+                                color: dialogInnerBg,
+                                border: Border.all(color: dialogBorderColor),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Column(
@@ -192,20 +215,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                   const Text(
                                     'HARDWARE TARGETS',
                                     style: TextStyle(
-                                      color: Color(0xFFFAB387),
+                                      color: Color(0xFFFF9F1C),
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                       letterSpacing: 1,
                                     ),
                                   ),
                                   const SizedBox(height: 8),
-                                  ...widget.manifest.hardware.map((device) => Padding(
+                                  ...manifest.hardware.map((device) => Padding(
                                         padding: const EdgeInsets.symmetric(vertical: 2),
                                         child: Row(
                                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Text(device.label, style: const TextStyle(color: Colors.white, fontSize: 12)),
-                                            Text(device.ip, style: const TextStyle(color: Color(0xFFFAB387), fontFamily: 'monospace', fontSize: 12)),
+                                            Text(device.label, style: TextStyle(color: dialogTextColor, fontSize: 12)),
+                                            const Text(
+                                              ' - ',
+                                              style: TextStyle(color: Colors.grey, fontSize: 12),
+                                            ),
+                                            Text(device.ip, style: const TextStyle(color: Color(0xFFFF9F1C), fontFamily: 'monospace', fontSize: 12)),
                                           ],
                                         ),
                                       )),
@@ -214,34 +241,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                             const SizedBox(height: 16),
                           ],
-                          const Text(
+                          Text(
                             'Confirm the following pre-flight diagnostics prior to engaging physical JAKA actuators:',
-                            style: TextStyle(color: Color(0xFFCDD6F4), fontSize: 13),
+                            style: TextStyle(color: dialogSubtextColor, fontSize: 13),
                           ),
                           const SizedBox(height: 8),
                           CheckboxListTile(
-                            title: const Text('Actuation perimeter cleared of all operators & obstructions',
-                                style: TextStyle(color: Colors.white, fontSize: 12)),
+                            title: Text('Actuation perimeter cleared of all operators & obstructions',
+                                style: TextStyle(color: dialogTextColor, fontSize: 12)),
                             value: checkStates[0],
-                            activeColor: const Color(0xFFFAB387),
+                            activeColor: const Color(0xFFFF9F1C),
                             contentPadding: EdgeInsets.zero,
                             controlAffinity: ListTileControlAffinity.leading,
                             onChanged: (val) => setDialogState(() => checkStates[0] = val ?? false),
                           ),
                           CheckboxListTile(
-                            title: const Text('E-Stop physical pendant is within arm reach and functional',
-                                style: TextStyle(color: Colors.white, fontSize: 12)),
+                            title: Text('E-Stop physical pendant is within arm reach and functional',
+                                style: TextStyle(color: dialogTextColor, fontSize: 12)),
                             value: checkStates[1],
-                            activeColor: const Color(0xFFFAB387),
+                            activeColor: const Color(0xFFFF9F1C),
                             contentPadding: EdgeInsets.zero,
                             controlAffinity: ListTileControlAffinity.leading,
                             onChanged: (val) => setDialogState(() => checkStates[1] = val ?? false),
                           ),
                           CheckboxListTile(
-                            title: const Text('Robot payload limits calibrated and end-effector mounted securely',
-                                style: TextStyle(color: Colors.white, fontSize: 12)),
+                            title: Text('Robot payload limits calibrated and end-effector mounted securely',
+                                style: TextStyle(color: dialogTextColor, fontSize: 12)),
                             value: checkStates[2],
-                            activeColor: const Color(0xFFFAB387),
+                            activeColor: const Color(0xFFFF9F1C),
                             contentPadding: EdgeInsets.zero,
                             controlAffinity: ListTileControlAffinity.leading,
                             onChanged: (val) => setDialogState(() => checkStates[2] = val ?? false),
@@ -257,11 +284,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: allChecked ? const Color(0xFFFAB387) : Colors.grey,
+                        backgroundColor: allChecked ? const Color(0xFFFF9F1C) : (isDarkMode ? Colors.grey[800] : Colors.grey[300]),
                         disabledBackgroundColor: Colors.grey.withOpacity(0.3),
                       ),
                       onPressed: allChecked ? () => Navigator.of(context).pop(true) : null,
-                      child: const Text('ENGAGE MOTORS', style: TextStyle(color: Color(0xFF1E1E2E), fontWeight: FontWeight.bold)),
+                      child: Text(
+                        'ENGAGE MOTORS',
+                        style: TextStyle(
+                          color: allChecked ? const Color(0xFF121212) : Colors.grey,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     )
                   ],
                 );
@@ -278,19 +311,61 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final isRealMode = ref.watch(isRealModeProvider);
     final isHalted = ref.watch(isEmergencyHaltedProvider);
 
+    final project = widget.project ?? ref.watch(activeProjectProvider);
+    final manifestAsyncValue = ref.watch(activeManifestProvider);
+    final manifest = widget.manifest ?? manifestAsyncValue.value;
+    final ApiClient apiClient = widget.apiClient ?? ref.watch(apiClientProvider);
+    final String baseUrl = (widget.baseUrl != null && widget.baseUrl!.isNotEmpty)
+        ? widget.baseUrl!
+        : ref.watch(controllerUrlProvider);
+
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final bgColor = isDarkMode ? const Color(0xFF121212) : const Color(0xFFF4F4F6);
+    final textColor = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final subtextColor = isDarkMode ? Colors.grey : const Color(0xFF555555);
+
+    if (project == null || manifest == null) {
+      return Container(
+        color: bgColor,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(LucideIcons.terminal, size: 64, color: isDarkMode ? Colors.grey[700] : Colors.grey[400]),
+              const SizedBox(height: 16),
+              Text(
+                'NO ACTIVE WORKSPACE TARGET LOADED',
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Select an automation module in the Projects tab to engage Studio layout.',
+                style: TextStyle(color: subtextColor, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final currentProjectStatus = status?.state == RuntimeState.running
         ? ProjectStatus.running
         : (status?.state == RuntimeState.starting ? ProjectStatus.starting : ProjectStatus.idle);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF11111B), // Premium dark mode background
+      backgroundColor: bgColor,
       body: Stack(
         children: [
           // Main Body column
           Column(
             children: [
-              // Top control bar styled in Catppuccin Mantle
-              _buildTopBar(isRealMode, currentProjectStatus),
+              // Top control bar styled in JAKA warm graphite base
+              _buildTopBar(project, isRealMode, currentProjectStatus),
 
               // Combined sidebar + resizable panels
               Expanded(
@@ -303,13 +378,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       width: _isSidebarOpen ? _sidebarWidth : 0.0,
                       child: _isSidebarOpen
                           ? SidebarDrawer(
-                              project: widget.project,
-                              manifest: widget.manifest,
+                              project: project,
+                              manifest: manifest,
                               currentStatus: currentProjectStatus,
                               isRealMode: isRealMode,
                               isBusy: _isBusy,
                               isHalted: isHalted,
-                              baseUrl: widget.baseUrl,
+                              baseUrl: baseUrl,
                               onToggleRuntime: _toggleRuntime,
                               onModeChanged: (val) => ref.read(isRealModeProvider.notifier).state = val,
                               onTriggerEmergencyHalt: _triggerEmergencyHalt,
@@ -334,10 +409,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               _layoutRoot = newNode;
                             });
                           },
-                          project: widget.project,
-                          manifest: widget.manifest,
-                          apiClient: widget.apiClient,
-                          baseUrl: widget.baseUrl,
+                          project: project,
+                          manifest: manifest,
+                          apiClient: apiClient,
+                          baseUrl: baseUrl,
                           isBusy: _isBusy,
                           isHalted: isHalted,
                           onExecuteWorkflow: _executeWorkflow,
@@ -360,12 +435,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     padding: const EdgeInsets.all(32),
                     margin: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF11111B),
+                      color: isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFFFFFFF),
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: const Color(0xFFF38BA8), width: 3),
+                      border: Border.all(color: const Color(0xFFC0392B), width: 3),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.5),
+                          color: Colors.black.withOpacity(isDarkMode ? 0.5 : 0.15),
                           blurRadius: 20,
                         )
                       ],
@@ -373,39 +448,39 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(LucideIcons.shieldAlert, size: 64, color: Color(0xFFF38BA8)),
+                        const Icon(LucideIcons.shieldAlert, size: 64, color: Color(0xFFC0392B)),
                         const SizedBox(height: 16),
                         const Text(
                           'ACTUATOR SHUTDOWN ENGAGED',
                           style: TextStyle(
-                            color: Color(0xFFF38BA8),
+                            color: Color(0xFFC0392B),
                             fontSize: 24,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 2,
                           ),
                         ),
                         const SizedBox(height: 8),
-                        const Text(
+                        Text(
                           'The hardware controller has been triggered with a hardware Emergency Stop.\n'
                           'All joint actuation signals have been halted to prevent structural damage.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Color(0xFFCDD6F4), fontSize: 13),
+                          style: TextStyle(color: isDarkMode ? const Color(0xFF9E9E9E) : const Color(0xFF555555), fontSize: 13),
                         ),
                         const SizedBox(height: 24),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFA6E3A1),
+                            backgroundColor: const Color(0xFF2EA85C),
                             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                           ),
-                          icon: const Icon(LucideIcons.checkCircle, color: Color(0xFF11111B)),
+                          icon: const Icon(LucideIcons.checkCircle, color: Colors.white),
                           label: const Text(
                             'RESET SAFETY CONTROLLER',
-                            style: TextStyle(color: Color(0xFF11111B), fontWeight: FontWeight.bold),
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                           ),
                           onPressed: () async {
                             setState(() => _isBusy = true);
                             try {
-                              await ref.read(apiClientProvider).haltProject(widget.project.id);
+                              await apiClient.haltProject(project.id);
                             } catch (e) {
                               _showErrorSnackBar('Safety reset failed: $e');
                             } finally {
@@ -424,32 +499,33 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Widget _buildTopBar(bool isRealMode, ProjectStatus currentProjectStatus) {
+  Widget _buildTopBar(ProjectSummary project, bool isRealMode, ProjectStatus currentProjectStatus) {
+    final isDarkMode = ref.watch(isDarkModeProvider);
+    final topBarBg = isDarkMode ? const Color(0xFF1A1A1A) : const Color(0xFFFFFFFF);
+    final borderColor = isDarkMode ? const Color(0xFF282828) : const Color(0xFFD2D2D6);
+    final innerBg = isDarkMode ? const Color(0xFF0B0B0B) : const Color(0xFFECECEF);
+    final textColor = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final textAltColor = isDarkMode ? const Color(0xFFE0E0E0) : const Color(0xFF555555);
+
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      decoration: const BoxDecoration(
-        color: Color(0xFF181825), // Catppuccin Mantle
+      decoration: BoxDecoration(
+        color: topBarBg, // Warm graphite menu
         border: Border(
-          bottom: BorderSide(color: Color(0xFF313244)),
+          bottom: BorderSide(color: borderColor),
         ),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Left: Back button + Sidebar toggle + Title
+          // Left: Sidebar toggle + Title
           Row(
             children: [
               IconButton(
-                icon: const Icon(LucideIcons.arrowLeft, color: Color(0xFFCDD6F4), size: 20),
-                tooltip: 'Back to Project Console',
-                onPressed: () => Navigator.pop(context),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
                 icon: Icon(
                   _isSidebarOpen ? LucideIcons.sidebarClose : LucideIcons.sidebarOpen,
-                  color: const Color(0xFF89B4FA),
+                  color: const Color(0xFFD92B2B),
                   size: 20,
                 ),
                 tooltip: _isSidebarOpen ? 'Collapse Sidebar' : 'Expand Sidebar',
@@ -460,10 +536,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 },
               ),
               const SizedBox(width: 8),
-              const Text(
+              Text(
                 'ROBOGLOVE STUDIO',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: textColor,
                   fontWeight: FontWeight.bold,
                   fontSize: 14,
                   letterSpacing: 1.5,
@@ -473,13 +549,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Container(
                 width: 1,
                 height: 16,
-                color: const Color(0xFF45475A),
+                color: borderColor,
               ),
               const SizedBox(width: 8),
               Text(
-                widget.project.name.toUpperCase(),
-                style: const TextStyle(
-                  color: Color(0xFFCDD6F4),
+                project.name.toUpperCase(),
+                style: TextStyle(
+                  color: textAltColor,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.5,
@@ -494,9 +570,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF11111B),
+                  color: innerBg,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFF313244)),
+                  border: Border.all(color: borderColor),
                 ),
                 child: Row(
                   children: [
@@ -504,7 +580,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       width: 6,
                       height: 6,
                       decoration: BoxDecoration(
-                        color: currentProjectStatus == ProjectStatus.running ? const Color(0xFFA6E3A1) : Colors.grey,
+                        color: currentProjectStatus == ProjectStatus.running ? const Color(0xFF2EA85C) : Colors.grey,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -512,7 +588,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     Text(
                       currentProjectStatus == ProjectStatus.running ? 'RUNNING' : 'IDLE',
                       style: TextStyle(
-                        color: currentProjectStatus == ProjectStatus.running ? const Color(0xFFA6E3A1) : Colors.grey,
+                        color: currentProjectStatus == ProjectStatus.running ? const Color(0xFF2EA85C) : Colors.grey,
                         fontWeight: FontWeight.bold,
                         fontSize: 10,
                       ),
@@ -524,16 +600,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isRealMode ? const Color(0xFFFAB387).withOpacity(0.15) : const Color(0xFF89B4FA).withOpacity(0.15),
+                  color: isRealMode ? const Color(0xFFFF9F1C).withOpacity(0.15) : const Color(0xFFD92B2B).withOpacity(0.15),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                    color: isRealMode ? const Color(0xFFFAB387) : const Color(0xFF89B4FA),
+                    color: isRealMode ? const Color(0xFFFF9F1C) : const Color(0xFFD92B2B),
                   ),
                 ),
                 child: Text(
                   isRealMode ? 'REAL ACTUATORS' : 'SIMULATOR',
                   style: TextStyle(
-                    color: isRealMode ? const Color(0xFFFAB387) : const Color(0xFF89B4FA),
+                    color: isRealMode ? const Color(0xFFFF9F1C) : const Color(0xFFD92B2B),
                     fontWeight: FontWeight.bold,
                     fontSize: 10,
                   ),

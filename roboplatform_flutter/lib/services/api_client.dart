@@ -6,7 +6,7 @@ import '../models/project.dart';
 class ApiClient {
   final Dio _dio;
 
-  ApiClient({String baseUrl = 'http://localhost:8000'})
+  ApiClient({String baseUrl = 'http://10.26.83.57:8000'})
       : _dio = Dio(BaseOptions(
           baseUrl: baseUrl,
           connectTimeout: const Duration(seconds: 5),

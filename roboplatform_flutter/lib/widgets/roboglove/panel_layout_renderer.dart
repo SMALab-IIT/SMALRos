@@ -2,16 +2,18 @@
 
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/panel_layout.dart';
 import '../../models/project.dart';
 import '../../services/api_client.dart';
+import '../../services/providers.dart';
 import '../joint_state_visualizer.dart';
 import '../terminal_logs_widget.dart';
 import 'topic_inspector_panel.dart';
 import 'camera_panel.dart';
 
-class PanelLayoutRenderer extends StatelessWidget {
+class PanelLayoutRenderer extends ConsumerWidget {
   final PanelNode node;
   final Function(PanelNode) onReplace;
   final VoidCallback? onClose;
@@ -41,7 +43,8 @@ class PanelLayoutRenderer extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDarkMode = ref.watch(isDarkModeProvider);
     if (node is SplitNode) {
       final split = node as SplitNode;
       return LayoutBuilder(
@@ -95,13 +98,13 @@ class PanelLayoutRenderer extends StatelessWidget {
                     cursor: SystemMouseCursors.resizeLeftRight,
                     child: Container(
                       width: 6,
-                      color: const Color(0xFF11111B), // Dark gutter
+                      color: isDarkMode ? const Color(0xFF11111B) : const Color(0xFFECECEF), // Theme-reactive gutter
                       child: Center(
                         child: Container(
                           width: 2,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF45475A),
+                            color: isDarkMode ? const Color(0xFF45475A) : const Color(0xFFB0B0B5),
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
@@ -169,13 +172,13 @@ class PanelLayoutRenderer extends StatelessWidget {
                     cursor: SystemMouseCursors.resizeUpDown,
                     child: Container(
                       height: 6,
-                      color: const Color(0xFF11111B), // Dark gutter
+                      color: isDarkMode ? const Color(0xFF11111B) : const Color(0xFFECECEF), // Theme-reactive gutter
                       child: Center(
                         child: Container(
                           width: 40,
                           height: 2,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF45475A),
+                            color: isDarkMode ? const Color(0xFF45475A) : const Color(0xFFB0B0B5),
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
@@ -210,18 +213,18 @@ class PanelLayoutRenderer extends StatelessWidget {
       return Container(
         margin: const EdgeInsets.all(2.0),
         decoration: BoxDecoration(
-          color: const Color(0xFF1E1E2E), // Catppuccin Base panel card
+          color: isDarkMode ? const Color(0xFF1E1E2E) : const Color(0xFFFFFFFF), // Catppuccin Base panel card / White
           borderRadius: BorderRadius.circular(8.0),
-          border: Border.all(color: const Color(0xFF313244)),
+          border: Border.all(color: isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6)),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
             // Panel Header Bar
-            _buildPanelHeader(leaf),
+            _buildPanelHeader(leaf, isDarkMode),
             // Panel Content Area
             Expanded(
-              child: _buildPanelContent(leaf),
+              child: _buildPanelContent(leaf, isDarkMode),
             ),
           ],
         ),
@@ -229,7 +232,7 @@ class PanelLayoutRenderer extends StatelessWidget {
     }
   }
 
-  Widget _buildPanelHeader(LeafNode leaf) {
+  Widget _buildPanelHeader(LeafNode leaf, bool isDarkMode) {
     IconData getHeaderIcon(String type) {
       switch (type) {
         case '3D Viewport':
@@ -247,13 +250,19 @@ class PanelLayoutRenderer extends StatelessWidget {
       }
     }
 
+    final headerBg = isDarkMode ? const Color(0xFF181825) : const Color(0xFFF4F4F6);
+    final borderCol = isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6);
+    final textCol = isDarkMode ? Colors.white : const Color(0xFF121212);
+    final blueCol = isDarkMode ? const Color(0xFF89B4FA) : const Color(0xFF1F6FEB);
+    final dropdownBg = isDarkMode ? const Color(0xFF181825) : const Color(0xFFFFFFFF);
+
     return Container(
       height: 38,
       padding: const EdgeInsets.symmetric(horizontal: 12.0),
-      decoration: const BoxDecoration(
-        color: Color(0xFF181825), // Dark title bar
+      decoration: BoxDecoration(
+        color: headerBg,
         border: Border(
-          bottom: BorderSide(color: Color(0xFF313244)),
+          bottom: BorderSide(color: borderCol),
         ),
       ),
       child: Row(
@@ -265,18 +274,18 @@ class PanelLayoutRenderer extends StatelessWidget {
             children: [
               Icon(
                 getHeaderIcon(leaf.panelType),
-                color: const Color(0xFF89B4FA),
+                color: blueCol,
                 size: 16,
               ),
               const SizedBox(width: 8),
               DropdownButton<String>(
                 value: leaf.panelType,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: textCol,
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
                 ),
-                dropdownColor: const Color(0xFF181825),
+                dropdownColor: dropdownBg,
                 underline: const SizedBox(),
                 icon: const Icon(LucideIcons.chevronDown, color: Colors.grey, size: 12),
                 onChanged: (newType) {
@@ -284,12 +293,12 @@ class PanelLayoutRenderer extends StatelessWidget {
                     onReplace(LeafNode(panelType: newType));
                   }
                 },
-                items: const [
-                  DropdownMenuItem(value: '3D Viewport', child: Text('3D Viewport')),
-                  DropdownMenuItem(value: 'Camera Image', child: Text('Camera Image')),
-                  DropdownMenuItem(value: 'Logs Console', child: Text('Logs Console')),
-                  DropdownMenuItem(value: 'Topic Inspector', child: Text('Topic Inspector')),
-                  DropdownMenuItem(value: 'Workflow Controls', child: Text('Workflow Controls')),
+                items: [
+                  DropdownMenuItem(value: '3D Viewport', child: Text('3D Viewport', style: TextStyle(color: textCol))),
+                  DropdownMenuItem(value: 'Camera Image', child: Text('Camera Image', style: TextStyle(color: textCol))),
+                  DropdownMenuItem(value: 'Logs Console', child: Text('Logs Console', style: TextStyle(color: textCol))),
+                  DropdownMenuItem(value: 'Topic Inspector', child: Text('Topic Inspector', style: TextStyle(color: textCol))),
+                  DropdownMenuItem(value: 'Workflow Controls', child: Text('Workflow Controls', style: TextStyle(color: textCol))),
                 ],
               ),
             ],
@@ -335,7 +344,7 @@ class PanelLayoutRenderer extends StatelessWidget {
               if (onClose != null) ...[
                 const SizedBox(width: 8),
                 IconButton(
-                  icon: const Icon(LucideIcons.x, size: 14, color: Color(0xFFF38BA8)),
+                  icon: Icon(LucideIcons.x, size: 14, color: isDarkMode ? const Color(0xFFF38BA8) : const Color(0xFFD92B2B)),
                   tooltip: 'Close Panel',
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
@@ -349,7 +358,7 @@ class PanelLayoutRenderer extends StatelessWidget {
     );
   }
 
-  Widget _buildPanelContent(LeafNode leaf) {
+  Widget _buildPanelContent(LeafNode leaf, bool isDarkMode) {
     switch (leaf.panelType) {
       case '3D Viewport':
         return JointStateVisualizer(
@@ -371,7 +380,7 @@ class PanelLayoutRenderer extends StatelessWidget {
           foxgloveWsUrl: baseUrl.replaceAll('http://', 'ws://').replaceAll('https://', 'wss://') + '/simulation/ws/foxglove',
         );
       case 'Workflow Controls':
-        return _buildWorkflowControls();
+        return _buildWorkflowControls(isDarkMode);
       default:
         return const Center(
           child: Text(
@@ -382,7 +391,7 @@ class PanelLayoutRenderer extends StatelessWidget {
     }
   }
 
-  Widget _buildWorkflowControls() {
+  Widget _buildWorkflowControls(bool isDarkMode) {
     final buttons = manifest.workflowButtons;
     if (buttons.isEmpty) {
       return const Center(
@@ -398,13 +407,13 @@ class PanelLayoutRenderer extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(LucideIcons.workflow, color: Color(0xFFFAB387), size: 16),
-              SizedBox(width: 8),
+              Icon(LucideIcons.workflow, color: isDarkMode ? const Color(0xFFFAB387) : const Color(0xFFE28413), size: 16),
+              const SizedBox(width: 8),
               Text(
                 'Workflow Commands',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                style: TextStyle(color: isDarkMode ? Colors.white : const Color(0xFF121212), fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ],
           ),
@@ -416,15 +425,15 @@ class PanelLayoutRenderer extends StatelessWidget {
               final allowed = !isHalted && !isBusy;
               return ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF313244),
-                  side: const BorderSide(color: Color(0xFF45475A)),
+                  backgroundColor: isDarkMode ? const Color(0xFF313244) : const Color(0xFFECECEF),
+                  side: BorderSide(color: isDarkMode ? const Color(0xFF45475A) : const Color(0xFFD2D2D6)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 ),
                 onPressed: allowed ? () => onExecuteWorkflow(btn) : null,
                 child: Text(
                   btn.label,
-                  style: const TextStyle(color: Color(0xFFCDD6F4), fontWeight: FontWeight.bold),
+                  style: TextStyle(color: isDarkMode ? const Color(0xFFCDD6F4) : const Color(0xFF121212), fontWeight: FontWeight.bold),
                 ),
               );
             }).toList(),

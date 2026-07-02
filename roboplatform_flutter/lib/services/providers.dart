@@ -2,7 +2,9 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/project.dart';
 import '../models/runtime_status.dart';
@@ -10,12 +12,18 @@ import '../widgets/terminal_logs_widget.dart';
 import 'api_client.dart';
 
 // 1. Controller Server Address
-final controllerUrlProvider = StateProvider<String>((ref) => 'http://localhost:8000');
+final controllerUrlProvider = StateProvider<String>((ref) => 'http://10.26.83.57:8000');
 
 // 2. HTTP ApiClient provider
 final apiClientProvider = Provider<ApiClient>((ref) {
   final baseUrl = ref.watch(controllerUrlProvider);
   return ApiClient(baseUrl: baseUrl);
+});
+
+// 2b. Projects list provider (handles connection status checking)
+final projectsListProvider = FutureProvider<List<ProjectSummary>>((ref) async {
+  final apiClient = ref.watch(apiClientProvider);
+  return apiClient.getProjects();
 });
 
 // 3. Current active selected project summary
@@ -43,12 +51,14 @@ final runtimeStatusProvider = StreamProvider<RuntimeStatus?>((ref) async* {
       channel = WebSocketChannel.connect(Uri.parse(wsUrl));
       
       final controller = StreamController<RuntimeStatus?>();
+      StreamSubscription? subscription;
       ref.onDispose(() {
+        subscription?.cancel();
         channel?.sink.close();
         controller.close();
       });
 
-      final subscription = channel.stream.listen(
+      subscription = channel.stream.listen(
         (event) {
           try {
             final Map<String, dynamic> data = jsonDecode(event as String);
@@ -167,3 +177,50 @@ class LogsNotifier extends StateNotifier<List<LogMessage>> {
     super.dispose();
   }
 }
+
+enum PendantTab { projects, manual, home, console, studio }
+
+final pendantTabProvider = StateProvider<PendantTab>((ref) => PendantTab.home);
+
+// Global initial theme state set in main() before running the app
+bool initialThemeIsDark = false;
+
+// Theme mode provider: true for Dark mode, false for Light mode (default)
+final isDarkModeProvider = StateNotifierProvider<ThemeNotifier, bool>((ref) {
+  return ThemeNotifier(initialThemeIsDark);
+});
+
+class ThemeNotifier extends StateNotifier<bool> {
+  ThemeNotifier(super.state);
+
+  @override
+  set state(bool value) {
+    super.state = value;
+    saveThemePreference(value);
+  }
+}
+
+Future<bool> loadThemePreference() async {
+  try {
+    final Directory appDocDir = await getApplicationDocumentsDirectory();
+    final file = File('${appDocDir.path}/theme_mode.txt');
+    if (await file.exists()) {
+      final content = await file.readAsString();
+      return content.trim() == 'true';
+    }
+  } catch (e) {
+    // Ignore read errors
+  }
+  return false; // Default is light mode (white theme)
+}
+
+Future<void> saveThemePreference(bool isDark) async {
+  try {
+    final Directory appDocDir = await getApplicationDocumentsDirectory();
+    final file = File('${appDocDir.path}/theme_mode.txt');
+    await file.writeAsString(isDark ? 'true' : 'false');
+  } catch (e) {
+    // Ignore save errors
+  }
+}
+

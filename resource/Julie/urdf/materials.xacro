@@ -1,0 +1,67 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ===================================================== -->
+  <!-- JAKA ZU5 MATERIALS                                    -->
+  <!-- ===================================================== -->
+
+  <!-- Main body white/silver -->
+  <material name="jaka_white">
+    <color rgba="0.94 0.94 0.94 1.0"/>
+  </material>
+
+  <!-- JAKA orange/red accents -->
+  <material name="jaka_orange">
+    <color rgba="1.0 0.41 0.07 1.0"/>
+  </material>
+
+  <!-- Dark joint cover -->
+  <material name="jaka_dark">
+    <color rgba="0.18 0.18 0.18 1.0"/>
+  </material>
+
+  <!-- Metallic aluminum -->
+  <material name="jaka_metal">
+    <color rgba="0.75 0.75 0.75 1.0"/>
+  </material>
+
+  <!-- ===================================================== -->
+  <!-- LINK MATERIAL ASSIGNMENTS                             -->
+  <!-- ===================================================== -->
+
+  <!-- Base -->
+  <material name="link0_material">
+    <color rgba="0.7 0.2 0.2 1.0"/>
+  </material>
+
+  <!-- Shoulder -->
+  <material name="Link1_material">
+    <color rgba="0.7 0.2 0.2 1.0"/>
+  </material>
+
+  <!-- Upper Arm -->
+  <material name="Link2_material">
+    <color rgba="0.75 0.75 0.75 1.0"/>
+  </material>
+
+  <!-- Forearm -->
+  <material name="Link3_material">
+    <color rgba="0.94 0.94 0.94"/>
+  </material>
+
+  <!-- Wrist 1 -->
+  <material name="Link4_material">
+    <color rgba="0.7 0.2 0.2 1.0"/>
+  </material>
+
+  <!-- Wrist 2 -->
+  <material name="Link5_material">
+    <color rgba="0.7 0.2 0.2 1.0"/>
+  </material>
+
+  <!-- Wrist 3 / Tool flange -->
+  <material name="Link6_material">
+    <color rgba="0.7 0.2 0.2 1.0"/>
+  </material>
+
+</robot>

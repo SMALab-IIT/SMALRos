@@ -8,7 +8,7 @@ class TelemetryService {
   final String _wsUrl;
   WebSocketChannel? _channel;
 
-  TelemetryService({String wsUrl = 'ws://localhost:8000/ws/telemetry'})
+  TelemetryService({String wsUrl = 'ws://10.26.83.57:8000/ws/telemetry'})
       : _wsUrl = wsUrl;
 
   Stream<RobotTelemetry> get telemetryStream {

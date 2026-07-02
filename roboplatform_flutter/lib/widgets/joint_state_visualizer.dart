@@ -9,6 +9,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../models/telemetry.dart';
 import '../services/telemetry_service.dart';
+import '../services/providers.dart';
 import 'viewport_comm_stub.dart'
     if (dart.library.js) 'viewport_comm_web.dart';
 import 'iframe_registry_stub.dart'
@@ -239,12 +240,14 @@ class JointStateVisualizer extends ConsumerStatefulWidget {
   final String robotModel;
   final String endEffector;
   final String telemetryWsUrl;
+  final bool showHeader;
 
   const JointStateVisualizer({
     super.key,
     required this.robotModel,
     required this.endEffector,
     required this.telemetryWsUrl,
+    this.showHeader = true,
   });
 
   @override
@@ -278,7 +281,8 @@ class _JointStateVisualizerState extends ConsumerState<JointStateVisualizer> {
     final uri = Uri.parse(widget.telemetryWsUrl);
     final host = uri.host.isNotEmpty ? uri.host : 'localhost';
     final port = uri.hasPort ? uri.port : 8000;
-    final viewerUrl = 'http://$host:$port/static/models/robot_viewer.html?t=${DateTime.now().millisecondsSinceEpoch}';
+    final isDark = ref.read(isDarkModeProvider);
+    final viewerUrl = 'http://$host:$port/static/models/robot_viewer.html?t=${DateTime.now().millisecondsSinceEpoch}&theme=${isDark ? "dark" : "light"}';
 
     if (kIsWeb) {
       registerIframe(_viewType, viewerUrl);
@@ -290,7 +294,7 @@ class _JointStateVisualizerState extends ConsumerState<JointStateVisualizer> {
     } else {
       _controller = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setBackgroundColor(const Color(0xFF11111B))
+        ..setBackgroundColor(const Color(0x00000000))
         ..addJavaScriptChannel(
           'RoboPlatformChannel',
           onMessageReceived: (JavaScriptMessage message) {
@@ -364,7 +368,8 @@ class _JointStateVisualizerState extends ConsumerState<JointStateVisualizer> {
       final uri = Uri.parse(widget.telemetryWsUrl);
       final host = uri.host.isNotEmpty ? uri.host : 'localhost';
       final port = uri.hasPort ? uri.port : 8000;
-      final viewerUrl = 'http://$host:$port/static/models/robot_viewer.html?t=${DateTime.now().millisecondsSinceEpoch}';
+      final isDark = ref.read(isDarkModeProvider);
+      final viewerUrl = 'http://$host:$port/static/models/robot_viewer.html?t=${DateTime.now().millisecondsSinceEpoch}&theme=${isDark ? "dark" : "light"}';
 
       if (kIsWeb) {
         registerIframe(_viewType, viewerUrl);
@@ -418,308 +423,318 @@ class _JointStateVisualizerState extends ConsumerState<JointStateVisualizer> {
     );
 
     final telemetryAsync = ref.watch(telemetryStreamProvider(widget.telemetryWsUrl));
+    final isDarkMode = ref.watch(isDarkModeProvider);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sendJsonEvent('SET_THEME', {'theme': isDarkMode ? 'dark' : 'light'});
+    });
 
     return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E1E2E), // Glassmorphism dark background
+      decoration: widget.showHeader ? BoxDecoration(
+        color: isDarkMode ? const Color(0xFF1E1E2E) : const Color(0xFFFFFFFF),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF313244)),
+        border: Border.all(color: isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.3),
+            color: Colors.black.withOpacity(isDarkMode ? 0.3 : 0.08),
             blurRadius: 10,
             offset: const Offset(0, 4),
           )
         ],
-      ),
-      padding: const EdgeInsets.all(16),
+      ) : null,
+      padding: widget.showHeader ? const EdgeInsets.all(16) : EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(LucideIcons.box, color: const Color(0xFFF9E2AF)),
-                  const SizedBox(width: 8),
-                  Text(
-                    '3D Viewport: ${widget.robotModel}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF313244),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
+          if (widget.showHeader)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
                   children: [
-                    Icon(LucideIcons.pocketKnife, size: 14, color: const Color(0xFFA6E3A1)),
-                    const SizedBox(width: 4),
+                    Icon(LucideIcons.box, color: isDarkMode ? const Color(0xFFF9E2AF) : const Color(0xFFD92B2B)),
+                    const SizedBox(width: 8),
                     Text(
-                      'EE: ${widget.endEffector}',
-                      style: const TextStyle(color: Color(0xFFA6E3A1), fontSize: 12),
+                      '3D Viewport: ${widget.robotModel}',
+                      style: TextStyle(
+                        color: isDarkMode ? Colors.white : const Color(0xFF121212),
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isDarkMode ? const Color(0xFF313244) : const Color(0xFFECECEF),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: isDarkMode ? const Color(0xFF313244) : const Color(0xFFD2D2D6)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.pocketKnife, size: 14, color: isDarkMode ? const Color(0xFFA6E3A1) : const Color(0xFF2EA85C)),
+                      const SizedBox(width: 4),
+                      Text(
+                        'EE: ${widget.endEffector}',
+                        style: TextStyle(color: isDarkMode ? const Color(0xFFA6E3A1) : const Color(0xFF2EA85C), fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          if (widget.showHeader) const SizedBox(height: 16),
           Expanded(
             child: telemetryAsync.when(
               data: (telemetry) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    color: const Color(0xFF11111B),
+                    color: Colors.white,
                     child: Stack(
                       children: [
                         _iframeWidget ?? const SizedBox.shrink(),
                         
                         // Top-Left preset controls
-                        Positioned(
-                          top: 12,
-                          left: 12,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF181825).withOpacity(0.85),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFF313244).withOpacity(0.5)),
-                            ),
-                            child: DropdownButton<String>(
-                              value: _selectedPreset,
-                              dropdownColor: const Color(0xFF181825),
-                              underline: const SizedBox(),
-                              icon: const Icon(LucideIcons.chevronDown, color: Colors.grey, size: 14),
-                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                              onChanged: (preset) {
-                                if (preset != null) {
-                                  setState(() {
-                                    _selectedPreset = preset;
-                                    _sendJsonEvent('APPLY_VIEW_PRESET', {'preset': preset});
-                                  });
-                                }
-                              },
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'perspective',
-                                  child: Row(
-                                    children: [
-                                      Icon(LucideIcons.eye, color: Color(0xFFF9E2AF), size: 12),
-                                      SizedBox(width: 6),
-                                      Text('Perspective'),
-                                    ],
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'top',
-                                  child: Row(
-                                    children: [
-                                      Icon(LucideIcons.arrowUp, color: Color(0xFFA6E3A1), size: 12),
-                                      SizedBox(width: 6),
-                                      Text('Top View'),
-                                    ],
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'front',
-                                  child: Row(
-                                    children: [
-                                      Icon(LucideIcons.arrowRight, color: Color(0xFF89B4FA), size: 12),
-                                      SizedBox(width: 6),
-                                      Text('Front View'),
-                                    ],
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'side',
-                                  child: Row(
-                                    children: [
-                                      Icon(LucideIcons.arrowDown, color: Color(0xFFFAB387), size: 12),
-                                      SizedBox(width: 6),
-                                      Text('Side View'),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        // Top-Right grid / axes helpers
-                        Positioned(
-                          top: 12,
-                          right: 12,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF181825).withOpacity(0.85),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFF313244).withOpacity(0.5)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: Icon(
-                                    LucideIcons.grid,
-                                    color: _gridEnabled ? const Color(0xFFA6E3A1) : Colors.grey,
-                                    size: 16,
-                                  ),
-                                  tooltip: 'Toggle Grid Layout',
-                                  onPressed: () {
+                        if (widget.showHeader)
+                          Positioned(
+                            top: 12,
+                            left: 12,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF181825).withOpacity(0.85),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFF313244).withOpacity(0.5)),
+                              ),
+                              child: DropdownButton<String>(
+                                value: _selectedPreset,
+                                dropdownColor: const Color(0xFF181825),
+                                underline: const SizedBox(),
+                                icon: const Icon(LucideIcons.chevronDown, color: Colors.grey, size: 14),
+                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                onChanged: (preset) {
+                                  if (preset != null) {
                                     setState(() {
-                                      _gridEnabled = !_gridEnabled;
-                                      _sendJsonEvent('TOGGLE_GRID', {'enabled': _gridEnabled});
+                                      _selectedPreset = preset;
+                                      _sendJsonEvent('APPLY_VIEW_PRESET', {'preset': preset});
                                     });
-                                  },
-                                ),
-                                IconButton(
-                                  icon: Icon(
-                                    LucideIcons.compass,
-                                    color: _axesEnabled ? const Color(0xFF89B4FA) : Colors.grey,
-                                    size: 16,
+                                  }
+                                },
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'perspective',
+                                    child: Row(
+                                      children: [
+                                        Icon(LucideIcons.eye, color: Color(0xFFF9E2AF), size: 12),
+                                        SizedBox(width: 6),
+                                        Text('Perspective'),
+                                      ],
+                                    ),
                                   ),
-                                  tooltip: 'Toggle Coordinate Axes',
-                                  onPressed: () {
-                                    setState(() {
-                                      _axesEnabled = !_axesEnabled;
-                                      _sendJsonEvent('TOGGLE_AXES', {'enabled': _axesEnabled});
-                                    });
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        // Bottom-Left camera locks
-                        Positioned(
-                          bottom: 12,
-                          left: 12,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF181825).withOpacity(0.85),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFF313244).withOpacity(0.5)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                DropdownButton<String>(
-                                  value: _selectedTrackingLock,
-                                  dropdownColor: const Color(0xFF181825),
-                                  underline: const SizedBox(),
-                                  icon: const Icon(LucideIcons.chevronDown, color: Colors.grey, size: 14),
-                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                                  onChanged: (link) {
-                                    if (link != null) {
-                                      setState(() {
-                                        _selectedTrackingLock = link;
-                                        _sendJsonEvent('SET_TRACKING_LOCK', {
-                                          'enabled': link != 'None',
-                                          'targetLink': link,
-                                          'mode': _selectedTrackingMode,
-                                        });
-                                      });
-                                    }
-                                  },
-                                  items: const [
-                                    DropdownMenuItem(
-                                      value: 'None',
-                                      child: Row(
-                                        children: [
-                                          Icon(LucideIcons.videoOff, color: Colors.grey, size: 12),
-                                          SizedBox(width: 6),
-                                          Text('Lock: None'),
-                                        ],
-                                      ),
+                                  DropdownMenuItem(
+                                    value: 'top',
+                                    child: Row(
+                                      children: [
+                                        Icon(LucideIcons.arrowUp, color: Color(0xFFA6E3A1), size: 12),
+                                        SizedBox(width: 6),
+                                        Text('Top View'),
+                                      ],
                                     ),
-                                    DropdownMenuItem(
-                                      value: 'base',
-                                      child: Row(
-                                        children: [
-                                          Icon(LucideIcons.video, color: Color(0xFF89B4FA), size: 12),
-                                          SizedBox(width: 6),
-                                          Text('Lock: Base Link'),
-                                        ],
-                                      ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'front',
+                                    child: Row(
+                                      children: [
+                                        Icon(LucideIcons.arrowRight, color: Color(0xFF89B4FA), size: 12),
+                                        SizedBox(width: 6),
+                                        Text('Front View'),
+                                      ],
                                     ),
-                                    DropdownMenuItem(
-                                      value: 'joint6',
-                                      child: Row(
-                                        children: [
-                                          Icon(LucideIcons.video, color: Color(0xFFFAB387), size: 12),
-                                          SizedBox(width: 6),
-                                          Text('Lock: Joint 6'),
-                                        ],
-                                      ),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'gripper_base',
-                                      child: Row(
-                                        children: [
-                                          Icon(LucideIcons.video, color: Color(0xFFA6E3A1), size: 12),
-                                          SizedBox(width: 6),
-                                          Text('Lock: Gripper'),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (_selectedTrackingLock != 'None') ...[
-                                  const SizedBox(width: 8),
-                                  GestureDetector(
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedTrackingMode = _selectedTrackingMode == 'chase' ? 'look_at' : 'chase';
-                                        _sendJsonEvent('SET_TRACKING_LOCK', {
-                                          'enabled': _selectedTrackingLock != 'None',
-                                          'targetLink': _selectedTrackingLock,
-                                          'mode': _selectedTrackingMode,
-                                        });
-                                      });
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: _selectedTrackingMode == 'chase'
-                                            ? const Color(0xFFFAB387).withOpacity(0.2)
-                                            : const Color(0xFF89B4FA).withOpacity(0.2),
-                                        borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(
-                                          color: _selectedTrackingMode == 'chase'
-                                              ? const Color(0xFFFAB387)
-                                              : const Color(0xFF89B4FA),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        _selectedTrackingMode == 'chase' ? 'CHASE' : 'LOOK-AT',
-                                        style: TextStyle(
-                                          color: _selectedTrackingMode == 'chase'
-                                              ? const Color(0xFFFAB387)
-                                              : const Color(0xFF89B4FA),
-                                          fontSize: 8,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'side',
+                                    child: Row(
+                                      children: [
+                                        Icon(LucideIcons.arrowDown, color: Color(0xFFFAB387), size: 12),
+                                        SizedBox(width: 6),
+                                        Text('Side View'),
+                                      ],
                                     ),
                                   ),
                                 ],
-                              ],
+                              ),
                             ),
                           ),
-                        ),
+
+                        // Top-Right grid / axes helpers
+                        if (widget.showHeader)
+                          Positioned(
+                            top: 12,
+                            right: 12,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF181825).withOpacity(0.85),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFF313244).withOpacity(0.5)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: Icon(
+                                      LucideIcons.grid,
+                                      color: _gridEnabled ? const Color(0xFFA6E3A1) : Colors.grey,
+                                      size: 16,
+                                    ),
+                                    tooltip: 'Toggle Grid Layout',
+                                    onPressed: () {
+                                      setState(() {
+                                        _gridEnabled = !_gridEnabled;
+                                        _sendJsonEvent('TOGGLE_GRID', {'enabled': _gridEnabled});
+                                      });
+                                    },
+                                  ),
+                                  IconButton(
+                                    icon: Icon(
+                                      LucideIcons.compass,
+                                      color: _axesEnabled ? const Color(0xFF89B4FA) : Colors.grey,
+                                      size: 16,
+                                    ),
+                                    tooltip: 'Toggle Coordinate Axes',
+                                    onPressed: () {
+                                      setState(() {
+                                        _axesEnabled = !_axesEnabled;
+                                        _sendJsonEvent('TOGGLE_AXES', {'enabled': _axesEnabled});
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                        // Bottom-Left camera locks
+                        if (widget.showHeader)
+                          Positioned(
+                            bottom: 12,
+                            left: 12,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF181825).withOpacity(0.85),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFF313244).withOpacity(0.5)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  DropdownButton<String>(
+                                    value: _selectedTrackingLock,
+                                    dropdownColor: const Color(0xFF181825),
+                                    underline: const SizedBox(),
+                                    icon: const Icon(LucideIcons.chevronDown, color: Colors.grey, size: 14),
+                                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                    onChanged: (link) {
+                                      if (link != null) {
+                                        setState(() {
+                                          _selectedTrackingLock = link;
+                                          _sendJsonEvent('SET_TRACKING_LOCK', {
+                                            'enabled': link != 'None',
+                                            'targetLink': link,
+                                            'mode': _selectedTrackingMode,
+                                          });
+                                        });
+                                      }
+                                    },
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: 'None',
+                                        child: Row(
+                                          children: [
+                                            Icon(LucideIcons.videoOff, color: Colors.grey, size: 12),
+                                            SizedBox(width: 6),
+                                            Text('Lock: None'),
+                                          ],
+                                        ),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'base',
+                                        child: Row(
+                                          children: [
+                                            Icon(LucideIcons.video, color: Color(0xFF89B4FA), size: 12),
+                                            SizedBox(width: 6),
+                                            Text('Lock: Base Link'),
+                                          ],
+                                        ),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'joint6',
+                                        child: Row(
+                                          children: [
+                                            Icon(LucideIcons.video, color: Color(0xFFFAB387), size: 12),
+                                            SizedBox(width: 6),
+                                            Text('Lock: Joint 6'),
+                                          ],
+                                        ),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'gripper_base',
+                                        child: Row(
+                                          children: [
+                                            Icon(LucideIcons.video, color: Color(0xFFA6E3A1), size: 12),
+                                            SizedBox(width: 6),
+                                            Text('Lock: Gripper'),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_selectedTrackingLock != 'None') ...[
+                                    const SizedBox(width: 8),
+                                    GestureDetector(
+                                      onTap: () {
+                                        setState(() {
+                                          _selectedTrackingMode = _selectedTrackingMode == 'chase' ? 'look_at' : 'chase';
+                                          _sendJsonEvent('SET_TRACKING_LOCK', {
+                                            'enabled': _selectedTrackingLock != 'None',
+                                            'targetLink': _selectedTrackingLock,
+                                            'mode': _selectedTrackingMode,
+                                          });
+                                        });
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: _selectedTrackingMode == 'chase'
+                                              ? const Color(0xFFFAB387).withOpacity(0.2)
+                                              : const Color(0xFF89B4FA).withOpacity(0.2),
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(
+                                            color: _selectedTrackingMode == 'chase'
+                                                ? const Color(0xFFFAB387)
+                                                : const Color(0xFF89B4FA),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          _selectedTrackingMode == 'chase' ? 'CHASE' : 'LOOK-AT',
+                                          style: TextStyle(
+                                            color: _selectedTrackingMode == 'chase'
+                                                ? const Color(0xFFFAB387)
+                                                : const Color(0xFF89B4FA),
+                                            fontSize: 8,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
 
                         // Glowing clicked mesh tooltip
                         if (_intersectedLink != null && _lastIntersectTime != null)

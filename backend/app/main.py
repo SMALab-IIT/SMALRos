@@ -1,6 +1,12 @@
 import logging
+import os
+import random
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+# Select a random ROS_DOMAIN_ID between 1 and 230 on fresh startup to avoid shared local wifi interference
+if "ROS_DOMAIN_ID" not in os.environ:
+    os.environ["ROS_DOMAIN_ID"] = str(random.randint(1, 230))
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +23,7 @@ settings = Settings()
 logger = logging.getLogger(__name__)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
+logger.info(f"ROS_DOMAIN_ID initialized to: {os.environ['ROS_DOMAIN_ID']}")
 
 # Resolve the Flutter Web PWA build directory
 _DIST = Path(__file__).parent.parent.parent / "roboplatform_flutter" / "build" / "web"
