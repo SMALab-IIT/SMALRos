@@ -12,6 +12,7 @@ import '../joint_state_visualizer.dart';
 import '../terminal_logs_widget.dart';
 import 'topic_inspector_panel.dart';
 import 'camera_panel.dart';
+import 'chat_panel.dart';
 
 class PanelLayoutRenderer extends ConsumerWidget {
   final PanelNode node;
@@ -245,6 +246,8 @@ class PanelLayoutRenderer extends ConsumerWidget {
           return LucideIcons.eye;
         case 'Workflow Controls':
           return LucideIcons.workflow;
+        case 'AI Chat':
+          return LucideIcons.messageCircle;
         default:
           return LucideIcons.layoutGrid;
       }
@@ -299,6 +302,7 @@ class PanelLayoutRenderer extends ConsumerWidget {
                   DropdownMenuItem(value: 'Logs Console', child: Text('Logs Console', style: TextStyle(color: textCol))),
                   DropdownMenuItem(value: 'Topic Inspector', child: Text('Topic Inspector', style: TextStyle(color: textCol))),
                   DropdownMenuItem(value: 'Workflow Controls', child: Text('Workflow Controls', style: TextStyle(color: textCol))),
+                  DropdownMenuItem(value: 'AI Chat', child: Text('AI Chat', style: TextStyle(color: textCol))),
                 ],
               ),
             ],
@@ -381,6 +385,8 @@ class PanelLayoutRenderer extends ConsumerWidget {
         );
       case 'Workflow Controls':
         return _buildWorkflowControls(isDarkMode);
+      case 'AI Chat':
+        return ChatPanel(baseUrl: baseUrl, apiClient: apiClient, projectId: project.id);
       default:
         return const Center(
           child: Text(

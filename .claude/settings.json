@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(break)",
+      "Bash(curl -s https://pub.dev/api/packages/record_linux)",
+      "Bash(python3 -c ' *)",
+      "Bash(curl -s https://pub.dev/api/packages/record_linux/versions/1.0.0)",
+      "Bash(adb exec-out *)",
+      "Bash(python3 -c \"from PIL import Image; im = Image.open\\('/tmp/claude-1000/-home-julie--gemini-antigravity-worktrees-ROBOPLATFORM-V2-smal-industrial-ui-redesign/d7263a70-3bb9-4d95-a52e-981b5a3f5469/scratchpad/screen3.png'\\); print\\(im.size\\)\")",
+      "Bash(adb shell *)",
+      "Read(//home/julie/.local/lib/python3.10/site-packages/torchaudio/_extension/**)",
+      "Bash(pkill -f \"uvicorn app.main:app\")"
+    ]
+  }
+}

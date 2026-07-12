@@ -90,6 +90,57 @@ final runtimeStatusProvider = StreamProvider<RuntimeStatus?>((ref) async* {
   }
 });
 
+// 6b. Julie's own status stream — same shape as runtimeStatusProvider but
+// hits Julie's dedicated backend session slot (?project_id=julie_ergobot),
+// so starting/stopping another project never affects what AI Chat sees.
+final julieRuntimeStatusProvider = StreamProvider<RuntimeStatus?>((ref) async* {
+  final baseUrl = ref.watch(controllerUrlProvider);
+  final wsUrl = baseUrl.replaceAll('http://', 'ws://').replaceAll('https://', 'wss://') +
+      '/ws/status?project_id=julie_ergobot';
+
+  while (true) {
+    WebSocketChannel? channel;
+    try {
+      channel = WebSocketChannel.connect(Uri.parse(wsUrl));
+
+      final controller = StreamController<RuntimeStatus?>();
+      StreamSubscription? subscription;
+      ref.onDispose(() {
+        subscription?.cancel();
+        channel?.sink.close();
+        controller.close();
+      });
+
+      subscription = channel.stream.listen(
+        (event) {
+          try {
+            final Map<String, dynamic> data = jsonDecode(event as String);
+            controller.add(RuntimeStatus.fromJson(data));
+          } catch (e) {
+            // Parser error
+          }
+        },
+        onError: (err) {
+          controller.addError(err);
+          controller.close();
+        },
+        onDone: () {
+          controller.close();
+        },
+        cancelOnError: true,
+      );
+
+      await for (final status in controller.stream) {
+        yield status;
+      }
+    } catch (e) {
+      yield null;
+    }
+
+    await Future.delayed(const Duration(seconds: 3));
+  }
+});
+
 // 7. Global Safety E-Halt monitor
 final isEmergencyHaltedProvider = Provider<bool>((ref) {
   final statusAsync = ref.watch(runtimeStatusProvider);
@@ -178,7 +229,7 @@ class LogsNotifier extends StateNotifier<List<LogMessage>> {
   }
 }
 
-enum PendantTab { projects, manual, home, console, studio }
+enum PendantTab { projects, manual, home, console, studio, aiChat }
 
 final pendantTabProvider = StateProvider<PendantTab>((ref) => PendantTab.home);
 

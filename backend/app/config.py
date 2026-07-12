@@ -36,5 +36,15 @@ class Settings(BaseSettings):
     ros2_distro: str = "humble"
     bridge_enabled: bool = True
 
+    # Voice commands — local faster-whisper speech-to-text
+    voice_model_size: str = "base"
+    voice_model_device: str = "auto"
+
+    # Voice commands — mic capture + TTS playback on the backend PC's own
+    # hardware (mic/speaker mounted near the robot, not the tablet)
+    voice_input_device_name: str = "EMEET"
+    voice_output_device_name: str = "EMEET"
+    voice_max_recording_sec: float = 30.0
+
     class Config:
         env_prefix = "ROBO_"

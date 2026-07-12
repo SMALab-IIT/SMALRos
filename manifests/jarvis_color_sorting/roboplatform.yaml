@@ -19,7 +19,7 @@ runtime:
     auto_open: true
 
 safety:
-  requires_real_mode_confirmation: true
+  requires_real_mode_confirmation: false
   emergency_halt_command: null
 
 hardware: []

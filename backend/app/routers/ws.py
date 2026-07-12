@@ -13,8 +13,13 @@ from typing import Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.config import Settings
+from app.services import voice_stt
+from app.services.voice_commands import match_command
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
+settings = Settings()
 
 
 class LogBroadcaster:
@@ -324,13 +329,19 @@ async def websocket_logs(ws: WebSocket):
 
 @router.websocket("/ws/status")
 async def websocket_status(ws: WebSocket):
-    """Stream runtime status updates every second."""
-    from app.services.runtime_service import runtime_service
+    """Stream runtime status updates every second.
+
+    Optional `?project_id=julie_ergobot` streams Julie's dedicated session
+    slot instead of the shared "project slot" every other caller uses —
+    default (no param) is unchanged so existing screens are unaffected.
+    """
+    from app.services.runtime_service import JULIE_PROJECT_ID, runtime_service
 
     await ws.accept()
+    want_julie = ws.query_params.get("project_id") == JULIE_PROJECT_ID
     try:
         while True:
-            status = runtime_service.get_status()
+            status = runtime_service.get_julie_status() if want_julie else runtime_service.get_status()
             if status:
                 await ws.send_json(status.model_dump())
             else:
@@ -355,3 +366,171 @@ async def websocket_telemetry(ws: WebSocket):
         pass
     except Exception as e:
         logger.debug(f"Telemetry WebSocket closed: {e}")
+
+
+@router.websocket("/ws/chat")
+async def websocket_chat(ws: WebSocket):
+    """Streams the ErgoBot (Julie) conversation + RULA/person-count status to
+    the frontend, and relays typed/spoken text from the client to
+    /humans/voices/user/speech. Purely a viewer + sender — does not launch or
+    manage the ErgoBot ROS 2 stack itself (that stays run_ergobot.sh's job).
+    """
+    from app.services.chat_bridge import ensure_chat_bridge, get_snapshot, publish_user_text
+
+    await ws.accept()
+    ensure_chat_bridge()
+
+    async def reader():
+        while True:
+            data = await ws.receive_json()
+            if data.get("type") == "send":
+                text = data.get("text", "")
+                await asyncio.to_thread(publish_user_text, text)
+
+    async def writer():
+        since_id = 0
+        while True:
+            snapshot = await asyncio.to_thread(get_snapshot, since_id)
+            since_id = snapshot["last_id"]
+            await ws.send_json(snapshot)
+            await asyncio.sleep(0.15)
+
+    reader_task = asyncio.ensure_future(reader())
+    writer_task = asyncio.ensure_future(writer())
+    try:
+        done, pending = await asyncio.wait(
+            [reader_task, writer_task], return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in done:
+            exc = task.exception()
+            if exc is not None and not isinstance(exc, WebSocketDisconnect):
+                logger.debug(f"Chat WebSocket task ended: {exc}")
+    finally:
+        reader_task.cancel()
+        writer_task.cancel()
+
+
+@router.websocket("/ws/voice")
+async def websocket_voice(ws: WebSocket):
+    """Accept a 'START' trigger, capture audio from the backend PC's own
+    microphone until a 'STOP' trigger (or a safety timeout), transcribe,
+    match it to a runtime command, execute it, reply with one JSON result
+    message, then speak the result through the backend PC's own speaker.
+    """
+    from app.services.runtime_service import runtime_service
+    from app.services.voice_capture import VoiceCapture, resolve_input_device
+    from app.services.voice_tts import result_to_speech_text, speak
+
+    await ws.accept()
+
+    message = await ws.receive()
+    if message["type"] == "websocket.disconnect":
+        return
+    if message.get("text") != "START":
+        await ws.send_json({
+            "error": "expected START",
+            "transcript": None,
+            "matched_command": None,
+            "result": None,
+        })
+        await ws.close()
+        return
+
+    device = resolve_input_device(settings.voice_input_device_name)
+    capture = VoiceCapture(device=device, max_duration_sec=settings.voice_max_recording_sec)
+    capture.start()
+
+    client_disconnected = False
+    try:
+        message = await asyncio.wait_for(
+            ws.receive(), timeout=settings.voice_max_recording_sec + 5.0
+        )
+        if message["type"] == "websocket.disconnect":
+            client_disconnected = True
+    except asyncio.TimeoutError:
+        # VoiceCapture's own safety timer already force-stopped the stream at
+        # max_duration_sec; the socket may still be open even though the
+        # client never sent STOP in time. Fall through and process whatever
+        # was captured rather than silently discarding it.
+        message = {"type": "websocket.receive", "text": None}
+
+    audio_bytes = capture.stop()
+
+    if client_disconnected:
+        return
+    if message["type"] != "websocket.disconnect" and message.get("text") not in ("STOP", None):
+        await ws.send_json({
+            "error": "expected STOP",
+            "transcript": None,
+            "matched_command": None,
+            "result": None,
+        })
+        await ws.close()
+        return
+
+    async def send_and_speak(payload: dict) -> None:
+        await ws.send_json(payload)
+        speech_text = result_to_speech_text(payload["error"], payload["matched_command"])
+        await asyncio.to_thread(speak, speech_text)
+
+    if not audio_bytes:
+        await send_and_speak({
+            "error": "no audio received",
+            "transcript": None,
+            "matched_command": None,
+            "result": None,
+        })
+        await ws.close()
+        return
+
+    try:
+        transcript = await asyncio.to_thread(voice_stt.transcribe_pcm16, audio_bytes)
+    except Exception as e:
+        logger.exception("Voice STT failed")
+        await send_and_speak({
+            "error": f"transcription failed: {e}",
+            "transcript": None,
+            "matched_command": None,
+            "result": None,
+        })
+        await ws.close()
+        return
+
+    if not transcript:
+        await send_and_speak({
+            "error": "no speech recognized",
+            "transcript": transcript,
+            "matched_command": None,
+            "result": None,
+        })
+        await ws.close()
+        return
+
+    command = match_command(transcript)
+    if command is None:
+        await send_and_speak({
+            "error": "no matching command",
+            "transcript": transcript,
+            "matched_command": None,
+            "result": None,
+        })
+        await ws.close()
+        return
+
+    try:
+        status = await runtime_service.execute_command(command)
+        await send_and_speak({
+            "error": None,
+            "transcript": transcript,
+            "matched_command": command.value,
+            "result": status.model_dump(),
+        })
+    except (ValueError, RuntimeError) as e:
+        await send_and_speak({
+            "error": str(e),
+            "transcript": transcript,
+            "matched_command": command.value,
+            "result": None,
+        })
+
+    await ws.close()

@@ -7,21 +7,35 @@ from typing import Optional
 
 from app.engine.runtime_session import RuntimeSession
 from app.models.project import ProjectStatus
-from app.models.runtime import RuntimeCommand, RuntimeMode, RuntimeState, RuntimeStatus
+from app.models.runtime import RuntimeCommand, RuntimeMode, RuntimeState, RuntimeStatus, SafetyState
 from app.services.project_registry import registry
 
 logger = logging.getLogger(__name__)
 
+# Julie (voice/vision assistant, no actuators) gets her own session slot so
+# starting another project doesn't require stopping her — see
+# smooth-munching-crane plan "Let Julie run alongside another project".
+JULIE_PROJECT_ID = "julie_ergobot"
+
 
 class RuntimeService:
-    """Manages the single active runtime session (V1: one project at a time)."""
+    """Manages runtime sessions. Julie gets a dedicated slot (no actuators,
+    doesn't touch Foxglove/telemetry) so she can run alongside one other
+    project. Every other project still shares the single "project slot"
+    (V1 behavior, unchanged) — at most one hardware-actuating project runs
+    at a time.
+    """
 
     def __init__(self):
         self._active_session: Optional[RuntimeSession] = None
+        self._julie_session: Optional[RuntimeSession] = None
 
     @property
     def active_session(self) -> Optional[RuntimeSession]:
         return self._active_session
+
+    def _slot(self, project_id: str) -> Optional[RuntimeSession]:
+        return self._julie_session if project_id == JULIE_PROJECT_ID else self._active_session
 
     async def start_project(
         self,
@@ -29,13 +43,14 @@ class RuntimeService:
         mode: RuntimeMode,
         confirmed_real_mode: bool = False,
     ) -> RuntimeStatus:
-        """Start a project. Fails if another project is already running."""
-        # Check if something is already running
-        if self._active_session and self._active_session.state not in (
-            RuntimeState.IDLE, RuntimeState.ERROR
-        ):
+        """Start a project. Fails if that project's slot is already occupied."""
+        is_julie = project_id == JULIE_PROJECT_ID
+        existing = self._slot(project_id)
+
+        # Check if something is already running in this slot
+        if existing and existing.state not in (RuntimeState.IDLE, RuntimeState.ERROR):
             raise RuntimeError(
-                f"Project '{self._active_session.project_id}' is already running. "
+                f"Project '{existing.project_id}' is already running. "
                 "Stop it before starting another."
             )
 
@@ -52,57 +67,66 @@ class RuntimeService:
             raise RuntimeError("REAL mode requires explicit operator confirmation")
 
         # Create session
-        self._active_session = RuntimeSession(project_id, manifest)
+        session = RuntimeSession(project_id, manifest)
+        if is_julie:
+            self._julie_session = session
+        else:
+            self._active_session = session
 
         # Update registry status
         registry.set_status(project_id, ProjectStatus.STARTING)
 
-        # Stop global bridge to avoid port conflict
-        try:
-            from app.services.simulation_service import simulation_service
-            await simulation_service.stop()
-        except Exception as e:
-            logger.warning(f"Failed to stop global simulation bridge: {e}")
+        if not is_julie:
+            # Stop global bridge to avoid port conflict. Julie never uses
+            # Foxglove/telemetry, so her slot skips this entirely.
+            try:
+                from app.services.simulation_service import simulation_service
+                await simulation_service.stop()
+            except Exception as e:
+                logger.warning(f"Failed to stop global simulation bridge: {e}")
 
-        # Reset telemetry state cache
-        try:
-            from app.routers.ws import reset_telemetry_state
-            reset_telemetry_state()
-        except Exception as e:
-            logger.warning(f"Failed to reset telemetry state: {e}")
+            # Reset telemetry state cache
+            try:
+                from app.routers.ws import reset_telemetry_state
+                reset_telemetry_state()
+            except Exception as e:
+                logger.warning(f"Failed to reset telemetry state: {e}")
 
         # Start
-        status = await self._active_session.start(mode)
+        status = await session.start(mode)
 
         # Update registry based on result
         if status.state == RuntimeState.RUNNING:
             registry.set_status(project_id, ProjectStatus.RUNNING)
-            if self._active_session.started_at:
-                registry.set_last_run(project_id, self._active_session.started_at)
+            if session.started_at:
+                registry.set_last_run(project_id, session.started_at)
         elif status.state == RuntimeState.ERROR:
             registry.set_status(project_id, ProjectStatus.ERROR)
             # Process(es) crashed during launch — session already cleaned up its processes.
             # Restart the global Foxglove bridge so clients aren't left with a permanently
             # unavailable proxy (bridge was stopped above before the session started).
-            try:
-                from app.services.simulation_service import simulation_service
-                await simulation_service.start()
-            except Exception as e:
-                logger.warning(f"Failed to restart global simulation bridge after launch error: {e}")
+            if not is_julie:
+                try:
+                    from app.services.simulation_service import simulation_service
+                    await simulation_service.start()
+                except Exception as e:
+                    logger.warning(f"Failed to restart global simulation bridge after launch error: {e}")
         elif status.state == RuntimeState.IDLE:
             # Session stopped itself during launch (e.g. immediate process exit).
             # Restart bridge in this case too.
-            try:
-                from app.services.simulation_service import simulation_service
-                await simulation_service.start()
-            except Exception as e:
-                logger.warning(f"Failed to restart global simulation bridge after idle return: {e}")
+            if not is_julie:
+                try:
+                    from app.services.simulation_service import simulation_service
+                    await simulation_service.start()
+                except Exception as e:
+                    logger.warning(f"Failed to restart global simulation bridge after idle return: {e}")
 
         return status
 
     async def stop_project(self, project_id: str) -> RuntimeStatus:
-        """Stop the active project."""
-        if not self._active_session:
+        """Stop the project running in that project's slot."""
+        session = self._slot(project_id)
+        if not session:
             logger.info(f"Stop requested for '{project_id}' but no session was active. Returning idle status.")
             return RuntimeStatus(
                 project_id=project_id,
@@ -115,7 +139,8 @@ class RuntimeService:
                 bridge_status=None,
             )
 
-        actual_project_id = self._active_session.project_id
+        is_julie = session.project_id == JULIE_PROJECT_ID
+        actual_project_id = session.project_id
         if actual_project_id != project_id:
             logger.warning(
                 f"Stop requested for '{project_id}' but active project is '{actual_project_id}'. "
@@ -123,21 +148,22 @@ class RuntimeService:
             )
 
         registry.set_status(actual_project_id, ProjectStatus.STOPPING)
-        status = await self._active_session.stop()
+        status = await session.stop()
 
-        # Reset telemetry state cache
-        try:
-            from app.routers.ws import reset_telemetry_state
-            reset_telemetry_state()
-        except Exception as e:
-            logger.warning(f"Failed to reset telemetry state: {e}")
+        if not is_julie:
+            # Reset telemetry state cache
+            try:
+                from app.routers.ws import reset_telemetry_state
+                reset_telemetry_state()
+            except Exception as e:
+                logger.warning(f"Failed to reset telemetry state: {e}")
 
-        # Restart global bridge
-        try:
-            from app.services.simulation_service import simulation_service
-            await simulation_service.start()
-        except Exception as e:
-            logger.warning(f"Failed to start global simulation bridge: {e}")
+            # Restart global bridge
+            try:
+                from app.services.simulation_service import simulation_service
+                await simulation_service.start()
+            except Exception as e:
+                logger.warning(f"Failed to start global simulation bridge: {e}")
 
         registry.set_status(actual_project_id, ProjectStatus.IDLE)
 
@@ -175,7 +201,7 @@ class RuntimeService:
         raise ValueError(f"Unsupported runtime command '{command}'")
 
     def get_status(self) -> Optional[RuntimeStatus]:
-        """Get status of the active session."""
+        """Get status of the active (non-Julie) project slot."""
         if not self._active_session:
             return None
         status = self._active_session.get_status()
@@ -185,6 +211,13 @@ class RuntimeService:
         except Exception:
             pass
         return status
+
+    def get_julie_status(self) -> Optional[RuntimeStatus]:
+        """Get status of Julie's dedicated session slot. She doesn't use the
+        Foxglove bridge, so bridge_status is left unset here."""
+        if not self._julie_session:
+            return None
+        return self._julie_session.get_status()
 
     def get_logs(self, count: int = 100) -> list[dict]:
         """Get recent logs from active session."""

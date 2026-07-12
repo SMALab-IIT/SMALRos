@@ -13,6 +13,8 @@ import 'home_dashboard_screen.dart';
 import 'manual_operation_screen.dart';
 import 'project_console_screen.dart';
 import 'dashboard_screen.dart';
+import 'ai_chat_screen.dart';
+import '../widgets/voice_assistant_overlay.dart';
 
 class TeachPendantScreen extends ConsumerStatefulWidget {
   const TeachPendantScreen({super.key});
@@ -25,6 +27,7 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
   bool _booted = false;
   bool _isBusy = false;
   bool _bottomNavVisible = true;
+  bool _voiceOverlayVisible = false;
   Timer? _hideNavTimer;
   late AnimationController _entryController;
   late Animation<double> _dockGlideAnimation;
@@ -167,7 +170,13 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
           if (isHalted && activeProject != null)
             _buildEmergencyHaltOverlay(activeProject),
 
-          // 5. Double-tap to re-show hidden bottom nav on manual tab
+          // 5. VOICE ASSISTANT OVERLAY (auto-dismissed if e-halt fires while open)
+          if (_voiceOverlayVisible && !isHalted)
+            VoiceAssistantOverlay(
+              onClose: () => setState(() => _voiceOverlayVisible = false),
+            ),
+
+          // 6. Double-tap to re-show hidden bottom nav on manual tab
           if (activeTab == PendantTab.manual && !_bottomNavVisible)
             Positioned.fill(
               child: GestureDetector(
@@ -201,6 +210,8 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
           manifest: null,
           apiClient: null,
         ); // DashboardScreen handles active project state provider internally when params are null!
+      case PendantTab.aiChat:
+        return const AiChatScreen();
     }
   }
 
@@ -409,26 +420,25 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
                 _buildDockTab(PendantTab.home, Icons.home_outlined, 'Home SMAL', activeTab, isConnected),
                 _buildDockTab(PendantTab.console, Icons.tune_outlined, 'Operator consile', activeTab, isConnected),
                 _buildDockTab(PendantTab.studio, Icons.analytics_outlined, 'studio', activeTab, isConnected),
+                _buildDockTab(PendantTab.aiChat, Icons.chat_bubble_outline, 'AI Chat', activeTab, isConnected),
               ],
             ),
           ),
           const SizedBox(width: 24),
-          Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: isDarkMode ? const Color(0xFF2E2E30) : const Color(0xFFE2E2E6),
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(
-                'i',
-                style: TextStyle(
+          GestureDetector(
+            onTap: () => setState(() => _voiceOverlayVisible = true),
+            child: Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                color: isDarkMode ? const Color(0xFF2E2E30) : const Color(0xFFE2E2E6),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Icon(
+                  LucideIcons.mic,
+                  size: 12,
                   color: isDarkMode ? Colors.grey[400] : const Color(0xFF707075),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  fontStyle: FontStyle.italic,
-                  fontFamily: 'serif',
                 ),
               ),
             ),
@@ -454,6 +464,7 @@ class _TeachPendantScreenState extends ConsumerState<TeachPendantScreen> with Ti
         if (tab == PendantTab.home) return Icons.home;
         if (tab == PendantTab.console) return Icons.tune;
         if (tab == PendantTab.studio) return Icons.analytics;
+        if (tab == PendantTab.aiChat) return Icons.chat_bubble;
       }
       return icon;
     }

@@ -209,8 +209,15 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
           right: BorderSide(color: borderCol),
         ),
       ),
-      child: Row(
+      child: Flex(
+        direction: Axis.horizontal,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        // The ribbon (55.0) + detail pane (265.0) are meant to sum exactly to
+        // the parent's width; clip the sub-pixel rounding overflow this can
+        // produce instead of resizing either deliberately-sized child. Row
+        // doesn't expose clipBehavior in this Flutter version, so use Flex
+        // directly (Row is just Flex(direction: Axis.horizontal)).
+        clipBehavior: Clip.hardEdge,
         children: [
           // 1. Thin Icon Ribbon Column (width: 55.0)
           Container(
@@ -236,17 +243,22 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
             ),
           ),
 
-          // 2. Sliding Detail Pane (width: 265.0 or 0.0px)
+          // 2. Sliding Detail Pane (width: 264.0 or 0.0px)
+          // One pixel narrower than the parent's remaining space (320.0 total
+          // minus the 55.0 ribbon) on purpose -- 55.0 + 265.0 summed to
+          // exactly the parent's width, and float rounding pushed that over
+          // by ~1px, triggering RenderFlex's overflow warning. Leaving a
+          // pixel of slack removes the overflow outright.
           AnimatedContainer(
             duration: const Duration(milliseconds: 250),
             curve: Curves.easeInOut,
-            width: _isDetailOpen ? 265.0 : 0.0,
+            width: _isDetailOpen ? 264.0 : 0.0,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: drawerBg,
             ),
             child: SizedBox(
-              width: 265.0, // Prevent wrapping under shrinking animation
+              width: 264.0, // Prevent wrapping under shrinking animation
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -517,23 +529,28 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Icon(
-                widget.isRealMode ? LucideIcons.cpu : LucideIcons.monitorPlay,
-                color: activeColor,
-                size: 16,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                widget.isRealMode ? 'PHYSICAL MOTORS' : 'GAZEBO SIMULATOR',
-                style: TextStyle(
+          Expanded(
+            child: Row(
+              children: [
+                Icon(
+                  widget.isRealMode ? LucideIcons.cpu : LucideIcons.monitorPlay,
                   color: activeColor,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 11,
+                  size: 16,
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    widget.isRealMode ? 'PHYSICAL MOTORS' : 'GAZEBO SIMULATOR',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: activeColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           SizedBox(
             height: 28,
@@ -612,6 +629,7 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer> {
       {'name': 'Logs Console', 'icon': LucideIcons.terminal, 'desc': 'Filters multi-role debug logs.'},
       {'name': 'Topic Inspector', 'icon': LucideIcons.eye, 'desc': 'Drill down ROS2 topic JSON packages.'},
       {'name': 'Workflow Controls', 'icon': LucideIcons.workflow, 'desc': 'Execute operator macro buttons.'},
+      {'name': 'AI Chat', 'icon': LucideIcons.messageCircle, 'desc': 'Chat with the Julie voice assistant + live RULA score.'},
     ];
 
     return Column(

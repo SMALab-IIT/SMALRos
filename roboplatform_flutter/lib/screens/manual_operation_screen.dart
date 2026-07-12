@@ -374,21 +374,24 @@ class _ManualOperationScreenState extends ConsumerState<ManualOperationScreen> {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         // 1. Top left Step selector
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text(
-              'Step: ',
-              style: TextStyle(color: Color(0xFF555555), fontSize: 11, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(width: 4),
-            _buildStepDropdown(),
-            const SizedBox(width: 4),
-            const Text(
-              'mm(°)',
-              style: TextStyle(color: Color(0xFF707075), fontSize: 10),
-            ),
-          ],
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text(
+                'Step: ',
+                style: TextStyle(color: Color(0xFF555555), fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(width: 4),
+              _buildStepDropdown(),
+              const SizedBox(width: 4),
+              const Text(
+                'mm(°)',
+                style: TextStyle(color: Color(0xFF707075), fontSize: 10),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 20),
 

@@ -1,0 +1,44 @@
+# roboplatform.yaml — Julie Voice Assistant
+# Voice + vision AI assistant (ergo_agent/Ollama) with live RULA ergonomics
+# scoring. Launches the same stack as ./run_ergobot.sh in the
+# Julie-inspectionfinal workspace — no arm actuation in this stack, it's
+# sensing + conversation only (mic, ZED camera, TTS speaker).
+
+project:
+  name: "Julie Voice Assistant"
+  description: "Voice-controlled LLM agent (Julie/ErgoBot) with live RULA ergonomic risk scoring"
+  robot_model: "JAKA Zu5 cell (sensing only)"
+  end_effector: "N/A"
+  icon: "assets/project_icon.png"
+
+workspace:
+  ros2_path: "~/Videos/Julie-inspectionfinal"
+  ros2_distro: "humble"
+
+runtime:
+  foxglove:
+    enabled: false
+
+safety:
+  requires_real_mode_confirmation: false
+
+launch_sequence:
+  simulation: []
+  real:
+    - role: julie_ergobot
+      command: "~/Videos/Julie-inspectionfinal/run_ergobot.sh"
+      readiness_signal: "Julie AI agent initialized and ready!"
+
+workflow_buttons:
+  - label: "Launch Camera"
+    action: "ros2 launch jaka_visual_inspection real_robot_zed.launch.py"
+    requires_running: true
+    allowed_modes: ["real"]
+  - label: "Launch Safety Zone"
+    action: "ros2 run jaka_visual_inspection safety_zone_node"
+    requires_running: true
+    allowed_modes: ["real"]
+  - label: "Stop Camera"
+    action: "pkill -f 'real_robot_zed.launch.py|safety_zone_node'"
+    requires_running: true
+    allowed_modes: ["real"]
