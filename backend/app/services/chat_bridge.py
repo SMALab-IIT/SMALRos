@@ -169,9 +169,17 @@ def publish_user_text(text: str, timeout_sec: float = 2.0) -> bool:
 
 
 def get_snapshot(since_id: int = 0) -> dict:
-    """Returns messages newer than since_id plus the latest status fields."""
+    """Returns messages newer than since_id plus the latest status fields.
+
+    When ``since_id`` is 0 (first poll from a freshly connected client), cap
+    the returned messages to the most recent 20 to keep the initial WebSocket
+    frame small and prevent corrupt-frame errors on mobile connections.
+    """
     with _lock:
         new_messages = [m for m in _state["messages"] if m["id"] > since_id]
+        # Cap initial dump so the first frame stays small (~2KB instead of 5KB+)
+        if since_id == 0 and len(new_messages) > 20:
+            new_messages = new_messages[-20:]
         last_id = _state["messages"][-1]["id"] if _state["messages"] else since_id
         return {
             "messages": new_messages,

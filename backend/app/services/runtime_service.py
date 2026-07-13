@@ -34,8 +34,28 @@ class RuntimeService:
     def active_session(self) -> Optional[RuntimeSession]:
         return self._active_session
 
+    @property
+    def julie_session(self) -> Optional[RuntimeSession]:
+        return self._julie_session
+
     def _slot(self, project_id: str) -> Optional[RuntimeSession]:
         return self._julie_session if project_id == JULIE_PROJECT_ID else self._active_session
+
+    async def _other_session_pids(self, project_id: str) -> set[int]:
+        """Collect PIDs belonging to the *other* session (the one NOT being
+        started/stopped right now) so the cleanup routines can protect them."""
+        other = (
+            self._active_session
+            if project_id == JULIE_PROJECT_ID
+            else self._julie_session
+        )
+        if not other or not other._process_manager:
+            return set()
+        try:
+            return await other._process_manager.collect_all_pids()
+        except Exception as e:
+            logger.warning(f"Failed to collect PIDs from other session: {e}")
+            return set()
 
     async def start_project(
         self,
@@ -92,8 +112,12 @@ class RuntimeService:
             except Exception as e:
                 logger.warning(f"Failed to reset telemetry state: {e}")
 
+        # Collect PIDs from the other slot (Julie ↔ project) so the pre-launch
+        # cleanup doesn't accidentally kill them.
+        protected = await self._other_session_pids(project_id)
+
         # Start
-        status = await session.start(mode)
+        status = await session.start(mode, protected_pids=protected or None)
 
         # Update registry based on result
         if status.state == RuntimeState.RUNNING:
@@ -148,7 +172,8 @@ class RuntimeService:
             )
 
         registry.set_status(actual_project_id, ProjectStatus.STOPPING)
-        status = await session.stop()
+        protected = await self._other_session_pids(actual_project_id)
+        status = await session.stop(protected_pids=protected or None)
 
         if not is_julie:
             # Reset telemetry state cache

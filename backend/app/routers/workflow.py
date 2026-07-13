@@ -19,20 +19,31 @@ _active_workflows: dict[str, asyncio.Task] = {}
 @router.post("/{action_label}/execute")
 async def execute_workflow_action(action_label: str):
     """Execute a workflow action defined in the project manifest."""
-    session = runtime_service.active_session
-    if not session:
+    # Check both session slots (project slot AND Julie's dedicated slot)
+    # and find the one whose manifest contains the requested workflow button.
+    candidates = [
+        s for s in (runtime_service.active_session, runtime_service.julie_session)
+        if s is not None
+    ]
+    if not candidates:
         raise HTTPException(status_code=400, detail="No active runtime session")
 
-    # Find the matching workflow button
-    manifest = session.manifest
+    # Find the matching workflow button across all active sessions
+    session = None
     button = None
-    for btn in manifest.workflow_buttons:
-        if btn.label.lower() == action_label.lower():
-            button = btn
+    for s in candidates:
+        for btn in s.manifest.workflow_buttons:
+            if btn.label.lower() == action_label.lower():
+                session = s
+                button = btn
+                break
+        if button:
             break
 
-    if not button:
-        available = [b.label for b in manifest.workflow_buttons]
+    if not session or not button:
+        available = []
+        for s in candidates:
+            available.extend(b.label for b in s.manifest.workflow_buttons)
         raise HTTPException(
             status_code=404,
             detail=f"Workflow '{action_label}' not found. Available: {available}"

@@ -298,8 +298,52 @@ class ProcessManager:
         except Exception:
             pass
 
-    async def stop_all(self) -> None:
-        """Stop all managed processes in reverse launch order."""
+    async def collect_all_pids(self) -> set[int]:
+        """Return the set of all PIDs managed by this ProcessManager.
+
+        Includes the top-level managed process PIDs and all their descendant
+        processes (found via ``pgrep -P``). Used to build the *protected_pids*
+        set so that another session's cleanup doesn't kill these processes.
+        """
+        pids: set[int] = set()
+        for mp in self._processes.values():
+            if mp.pid and mp.process and mp.process.returncode is None:
+                pids.add(mp.pid)
+        for ep in self._ephemeral_processes:
+            if ep.returncode is None:
+                pids.add(ep.pid)
+
+        # Expand to include all descendants of every collected PID
+        expanded: set[int] = set(pids)
+        frontier = list(pids)
+        while frontier:
+            parent = frontier.pop()
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "pgrep", "-P", str(parent),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2.0)
+                for line in stdout.decode().strip().splitlines():
+                    line = line.strip()
+                    if line.isdigit():
+                        child = int(line)
+                        if child not in expanded:
+                            expanded.add(child)
+                            frontier.append(child)
+            except Exception:
+                pass
+        return expanded
+
+    async def stop_all(self, protected_pids: Optional[set[int]] = None) -> None:
+        """Stop all managed processes in reverse launch order.
+
+        Args:
+            protected_pids: PIDs (and their descendants) that must NOT be killed.
+                            Used when Julie's dedicated session is running alongside
+                            the project being stopped.
+        """
         roles = list(reversed(self._processes.keys()))
         for role in roles:
             await self.stop(role)
@@ -307,7 +351,7 @@ class ProcessManager:
         # Kill any active ephemeral/workflow processes
         await self._stop_ephemeral_processes()
         # Kill any surviving ROS2 nodes that may outlive the launch process
-        await self._kill_stale_ros2_nodes()
+        await self._kill_stale_ros2_nodes(protected_pids=protected_pids)
 
     async def _stop_ephemeral_processes(self) -> None:
         """Stop all tracked ephemeral/workflow processes."""
@@ -329,8 +373,16 @@ class ProcessManager:
                     pass
         self._ephemeral_processes.clear()
 
-    async def _kill_stale_ros2_nodes(self) -> None:
-        """Kill common ROS2 nodes that may survive a ros2 launch stop."""
+    async def _kill_stale_ros2_nodes(
+        self, protected_pids: Optional[set[int]] = None
+    ) -> None:
+        """Kill common ROS2 nodes that may survive a ros2 launch stop.
+
+        When another session (e.g. Julie's voice assistant) is running alongside,
+        its PIDs are passed as *protected_pids* so they are not collateral-killed
+        by the broad pattern matches (e.g. "jaka" would otherwise hit Julie's
+        jaka_base_static_tf publisher).
+        """
         stale_patterns = [
             "move_group",
             "robot_state_publisher",
@@ -351,17 +403,44 @@ class ProcessManager:
             "ros2 service",
             "moveit_server",
         ]
+        safe = protected_pids or set()
         for pattern in stale_patterns:
             try:
-                proc = await asyncio.create_subprocess_exec(
-                    "pkill", "-9", "-f", pattern,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.DEVNULL,
-                )
-                await asyncio.wait_for(proc.wait(), timeout=2.0)
+                if not safe:
+                    # Fast path — no protected PIDs, use pkill directly
+                    proc = await asyncio.create_subprocess_exec(
+                        "pkill", "-9", "-f", pattern,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    await asyncio.wait_for(proc.wait(), timeout=2.0)
+                else:
+                    # Find matching PIDs first, then kill only the unprotected ones
+                    proc = await asyncio.create_subprocess_exec(
+                        "pgrep", "-f", pattern,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2.0)
+                    pids = set()
+                    for line in stdout.decode().strip().splitlines():
+                        line = line.strip()
+                        if line.isdigit():
+                            pids.add(int(line))
+                    to_kill = pids - safe
+                    for pid in to_kill:
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        except PermissionError:
+                            pass
             except Exception:
                 pass
-        logger.info("Stale ROS2 nodes cleaned up")
+        logger.info(
+            f"Stale ROS2 nodes cleaned up"
+            f"{f' (protected {len(safe)} PIDs)' if safe else ''}"
+        )
 
     def is_any_running(self) -> bool:
         return any(

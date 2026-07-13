@@ -57,7 +57,9 @@ class RuntimeSession:
         except Exception:
             pass
 
-    async def start(self, mode: RuntimeMode) -> RuntimeStatus:
+    async def start(
+        self, mode: RuntimeMode, protected_pids: Optional[set[int]] = None
+    ) -> RuntimeStatus:
         """Start the project in the given mode."""
         if self.state not in (RuntimeState.IDLE, RuntimeState.ERROR):
             return self.get_status()
@@ -86,7 +88,7 @@ class RuntimeSession:
 
         # Kill any stale ROS2 nodes from a previous session before launching
         logger.info(f"Project '{self.project_id}' cleaning stale ROS2 nodes before launch...")
-        await self._process_manager._kill_stale_ros2_nodes()
+        await self._process_manager._kill_stale_ros2_nodes(protected_pids=protected_pids)
 
         # Get launch sequence for the selected mode
         raw_steps = (
@@ -192,7 +194,9 @@ class RuntimeSession:
 
         return cmd
 
-    async def stop(self) -> RuntimeStatus:
+    async def stop(
+        self, protected_pids: Optional[set[int]] = None
+    ) -> RuntimeStatus:
         """Stop all processes and reset to idle."""
         if self.state == RuntimeState.IDLE:
             return self.get_status()
@@ -200,7 +204,7 @@ class RuntimeSession:
         self.state = RuntimeState.STOPPING
 
         if self._process_manager:
-            await self._process_manager.stop_all()
+            await self._process_manager.stop_all(protected_pids=protected_pids)
             self._process_manager = None
 
         self.state = RuntimeState.IDLE
