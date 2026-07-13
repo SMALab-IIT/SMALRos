@@ -41,6 +41,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     }
   }
 
+  Future<void> _stopJulie() async {
+    try {
+      final apiClient = ref.read(apiClientProvider);
+      await apiClient.stopProject(julieProjectId);
+    } catch (e) {
+      // Swallow — the status stream will reflect the new state
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final baseUrl = ref.watch(controllerUrlProvider);
@@ -60,7 +69,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       return Container(
         color: bgColor,
         padding: const EdgeInsets.all(12.0),
-        child: ChatPanel(baseUrl: baseUrl, apiClient: apiClient, projectId: julieProjectId),
+        child: ChatPanel(
+          baseUrl: baseUrl,
+          apiClient: apiClient,
+          projectId: julieProjectId,
+          onDeactivate: _stopJulie,
+        ),
       );
     }
 

@@ -36,8 +36,15 @@ class ChatPanel extends ConsumerStatefulWidget {
   final String baseUrl;
   final ApiClient apiClient;
   final String projectId;
+  final VoidCallback? onDeactivate;
 
-  const ChatPanel({super.key, required this.baseUrl, required this.apiClient, required this.projectId});
+  const ChatPanel({
+    super.key,
+    required this.baseUrl,
+    required this.apiClient,
+    required this.projectId,
+    this.onDeactivate,
+  });
 
   @override
   ConsumerState<ChatPanel> createState() => _ChatPanelState();
@@ -63,6 +70,7 @@ class _ChatPanelState extends ConsumerState<ChatPanel> {
   bool _cameraOn = false;
   bool _cameraBusy = false;
   String? _cameraError;
+  bool _deactivating = false;
 
   bool _waitingForReply = false;
   Timer? _waitingTimeout;
@@ -90,7 +98,10 @@ class _ChatPanelState extends ConsumerState<ChatPanel> {
         (event) {
           if (!mounted) return;
           try {
-            final data = jsonDecode(event as String) as Map<String, dynamic>;
+            final raw = event as String;
+            // Guard against obviously truncated/corrupt frames
+            if (!raw.startsWith('{') || !raw.endsWith('}')) return;
+            final data = jsonDecode(raw) as Map<String, dynamic>;
             final newMessages = (data['messages'] as List<dynamic>? ?? [])
                 .map((m) => ChatMessage.fromJson(m as Map<String, dynamic>))
                 .toList();
@@ -112,10 +123,13 @@ class _ChatPanelState extends ConsumerState<ChatPanel> {
             }
             if (newMessages.isNotEmpty) _scrollToBottom();
           } catch (e) {
-            // Ignore malformed frames
+            // Malformed/corrupt frame — mark connected (link is alive) but skip
+            debugPrint('[ChatPanel] Frame parse error: $e');
+            if (mounted) setState(() => _connected = true);
           }
         },
-        onError: (_) {
+        onError: (error) {
+          debugPrint('[ChatPanel] WebSocket error: $error');
           if (!mounted) return;
           setState(() => _connected = false);
           _scheduleReconnect();
@@ -127,6 +141,7 @@ class _ChatPanelState extends ConsumerState<ChatPanel> {
         },
       );
     } catch (e) {
+      debugPrint('[ChatPanel] WebSocket connect error: $e');
       setState(() => _connected = false);
       _scheduleReconnect();
     }
@@ -284,6 +299,45 @@ class _ChatPanelState extends ConsumerState<ChatPanel> {
                     Icon(LucideIcons.users, size: 13, color: subtextCol),
                     const SizedBox(width: 3),
                     Text('$_personCount', style: TextStyle(color: subtextCol, fontSize: 11)),
+                    const SizedBox(width: 8),
+                    // Clear chat button
+                    SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        icon: Icon(LucideIcons.eraser, size: 14, color: subtextCol),
+                        tooltip: 'Clear chat',
+                        onPressed: _messages.isEmpty ? null : () {
+                          setState(() => _messages.clear());
+                        },
+                      ),
+                    ),
+                    // Deactivate Julie button
+                    if (widget.onDeactivate != null)
+                      SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: _deactivating
+                              ? SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(color: redCol, strokeWidth: 2),
+                                )
+                              : Icon(LucideIcons.powerOff, size: 14, color: redCol),
+                          tooltip: 'Deactivate Julie',
+                          onPressed: _deactivating ? null : () async {
+                            setState(() => _deactivating = true);
+                            try {
+                              widget.onDeactivate!();
+                            } finally {
+                              if (mounted) setState(() => _deactivating = false);
+                            }
+                          },
+                        ),
+                      ),
                   ],
                 ),
               ],
